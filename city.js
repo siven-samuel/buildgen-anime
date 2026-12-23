@@ -9,7 +9,7 @@ import { makeKit } from './city_geo.js';
 import { cityMaterial, inkPipeline, skyNode, clouds } from './city_mat.js';
 const Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) ? +Q.get(k) : d, $ = id => document.getElementById(id), say = t => { const e = $('load'); e.hidden = !t; e.textContent = t || ''; };
 const TOUCH = matchMedia('(pointer: coarse)').matches, INKON = num('ink', 1), EMBED = !!num('embed', 0), CELL = 24, ROADW = 9, NEAR = 9, NEARF = 24, LV = ['mid', 'far', 'dot'], V3 = THREE.Vector3, UP = new V3(0, 1, 0);
-const S = window.City = { err: [], stat: {}, lod: { near: num('near', TOUCH ? 12 : 18), mid: num('mid', 75), far: num('far', 230) }, ready: false, views: {} }; addEventListener('error', e => S.err.push(e.message)); addEventListener('unhandledrejection', e => { S.err.push(String(e.reason && e.reason.stack || e.reason)); say('Error: ' + e.reason); });
+const S = window.City = { err: [], stat: {}, lod: { near: num('near', TOUCH ? 12 : 18), mid: num('mid', TOUCH ? 38 : 60), far: num('far', TOUCH ? 110 : 190) }, ready: false, views: {} }; addEventListener('error', e => S.err.push(e.message)); addEventListener('unhandledrejection', e => { S.err.push(String(e.reason && e.reason.stack || e.reason)); say('Error: ' + e.reason); });
 const WALLS = ['85aa62', 'fed556', '5ba3df', 'f7e3b8', 'e8836a', '62b09f', 'fbeed0', 'b39ad6', 'f2a950', '9fd0a8'].map(c => new THREE.Color('#' + c));
 if (EMBED) document.body.classList.add('embed');
 
