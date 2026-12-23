@@ -107,7 +107,7 @@ const meadowMat = (m, fog, d) => { m.fog = false; const f = smoothstep(fog.a, fo
 export const groundMaterial = fog => { const m = new GrassToon(), W = T.positionWorld, d = T.positionView.z.negate(), q = floor(d.mul(8)).div(8), px = max(fwidth(W.x), fwidth(W.z)); m.side = THREE.DoubleSide; m.colorNode = mix(meadow(W.xz, px), IC(Island.COL.root), varying(attribute('dk', 'float'), 'vDk')); m.mrtNode = T.mrt({ nd: vec4(normalize(T.cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz).xy, q, d.sub(q)) }); return meadowMat(m, fog, d); };
 // ---- the coast (island.js). Rock: cream in the sun, one clear blue in the shade, whatever the stone; haze only far away
 class RockLight extends THREE.LightingModel {
-  shade() { return T.diffuseColor.rgb.mul(vec3(.125, .33, 1.02)); }
+  shade() { const c = T.diffuseColor.rgb; return select(c.b.greaterThan(c.r.mul(1.5)), c.mul(.9), c.mul(vec3(.125, .33, 1.02))); }   // what is already painted blue only gets a little darker
   direct({ lightDirection, lightColor, reflectedLight }) { const d = dot(T.normalView, lightDirection).toVar(), w = T.clamp(fwidth(d), .004, .03); reflectedLight.directDiffuse.addAssign(T.diffuseColor.rgb.sub(this.shade()).mul(smoothstep(w.negate(), w, d.sub(.06))).mul(mix(.93, 1, smoothstep(w.negate(), w, d.sub(.5)))).mul(smoothstep(.32, .68, lightColor.r.div(.845 * Math.PI)))); }
   indirect(builder) { builder.context.reflectedLight.indirectDiffuse.addAssign(this.shade()); }
 }

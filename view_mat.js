@@ -80,7 +80,7 @@ const ground = () => one.gr || (one.gr = toon({ color: 0xffffff, side: THREE.Dou
 // the coast (island.js): the same as RockLight and seaMaterial in city_mat.js
 const rock = () => one.rk || (one.rk = toon({ color: 0xffffff, vertexColors: true }, function rock(sh) { sh.fragmentShader = sh.fragmentShader.replace(STEP, 'vec3 getGradientIrradiance(vec3 n, vec3 l) { float d = dot(n, l), w = clamp(fwidth(d), 0.004, 0.03); return vec3(smoothstep(-w, w, d - 0.06) * mix(0.93, 1.0, smoothstep(-w, w, d - 0.5))); }')
   .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-  { vec3 k = diffuseColor.rgb * vec3(0.125, 0.33, 1.02); float a = clamp(reflectedLight.directDiffuse.r / max(diffuseColor.r * 0.845, 0.0001), 0.0, 1.0); reflectedLight.directDiffuse = (diffuseColor.rgb - k) * a; reflectedLight.indirectDiffuse = k; }`); }));
+  { vec3 k = diffuseColor.rgb; k *= k.b > k.r * 1.5 ? vec3(0.9) : vec3(0.125, 0.33, 1.02); float a = clamp(reflectedLight.directDiffuse.r / max(diffuseColor.r * 0.845, 0.0001), 0.0, 1.0); reflectedLight.directDiffuse = (diffuseColor.rgb - k) * a; reflectedLight.indirectDiffuse = k; }`); }));
 const sea = sun => one.sea || (one.sea = new THREE.ShaderMaterial({ uniforms: { isl: { value: [...Array(8)].map(() => new THREE.Vector3(1e6, 1e6, 0)) }, per: { value: 100 }, tm: { value: 0 } }, vertexShader: 'attribute float sd, su; varying vec2 vS; varying vec3 vP; varying float vD; void main() { vS = vec2(sd, su); vP = position; vec4 p = modelViewMatrix * vec4(position, 1.0); vD = -p.z; gl_Position = projectionMatrix * p; }',
   fragmentShader: `uniform vec3 isl[8]; uniform float per, tm; varying vec2 vS; varying vec3 vP; varying float vD;${MEAD()}
 float cut(float w, float x) { return smoothstep(-w, w, x); }
