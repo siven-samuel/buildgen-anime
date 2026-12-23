@@ -124,14 +124,14 @@ S.shadow = b => {                                                       // the s
   if (b.isEmpty()) return; const r = Math.max(6, b.getSize(new V3()).length() / 2 + 2.5), c = sun.shadow.camera; b.getCenter(S.center); sun.shadow.normalBias = Math.max(0.012, r / 1000);
   Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 60 + 2 * r }); c.updateProjectionMatrix(); sun.position.copy(S.center).addScaledVector(SUN, 30 + r); sun.target.position.copy(S.center); sun.target.updateMatrixWorld(); R.shadowMap.needsUpdate = true;
 };
-S.build = (out, opt = {}) => { const pv = out.bld.pv; return realize(gather(pv, S.wild), pv.wear, opt.lit == null ? 60 : opt.lit, opt); };
+S.build = (out, opt = {}) => { const pv = out.bld.pv; return realize(gather(pv, S.wild), pv.wear, opt.lit == null ? 15 : opt.lit, opt); };
 // a street (street.js): T = [{pv, mats: [{M: Matrix4 template -> world (three frame), mir}], G (filled here, kept by the caller)}], extra = world items (lamps, trees)
 S.buildStreet = (T, extra, opt = {}) => {
   const G = {}; let wear = null;
   for (const t of T) { const Gt = t.G || (t.G = gather(t.pv, 0)); if (wear == null) wear = t.pv.wear;
     for (const c of t.mats) for (const n in Gt) { const k = c.mir ? n + '#m' : n, D = G[k] || (G[k] = []); for (const it of Gt[n]) D.push([it[0], it[1], it[2], it[3], c.M]); } }
   for (const it of extra) { const n = it[0].split('/').pop(); (G[n] = G[n] || []).push(it); }
-  return realize(G, wear, opt.lit == null ? 60 : opt.lit, opt);
+  return realize(G, wear, opt.lit == null ? 15 : opt.lit, opt);
 };
 S.extra = (k, o) => { const P = S.ex || (S.ex = {}); if (P[k]) { scene.remove(P[k]); P[k].traverse(x => { if (x.geometry && !x.userData.keep) x.geometry.dispose(); }); delete P[k]; } if (o) { P[k] = o; scene.add(o); } R.shadowMap.needsUpdate = true; S.dirty = true; };
 S.warmNew = async () => 0;
@@ -158,39 +158,54 @@ const NM = new THREE.ShaderMaterial({ side: THREE.DoubleSide, blending: THREE.No
   fragmentShader: 'varying vec3 n; varying float z; void main() { float q = floor(z * 8.0) / 8.0; vec3 m = normalize(n); if (m.z < 0.0) m = -m; gl_FragColor = vec4(m.xy, q, z - q); }' });
 // crowns hide the lines behind them and get only their own outer line
 const NMS = NM.clone(); NMS.fragmentShader = 'void main() { gl_FragColor = vec4(0.0); }';
-const INK = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { c: { value: null }, n: { value: null }, px: { value: new THREE.Vector2() }, k: { value: 1 } }, vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-  fragmentShader: `uniform sampler2D c, n; uniform vec2 px; uniform float k; varying vec2 v;
+const INK = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { c: { value: null }, n: { value: null }, px: { value: new THREE.Vector2() }, k: { value: 1 }, on: { value: 1 } }, vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `uniform sampler2D c, n; uniform vec2 px; uniform float k, on; varying vec2 v;
 vec4 g4(vec2 u) { vec4 t = texture2D(n, u); float d = t.z + t.w; return d < 0.05 ? vec4(0.0, 0.0, 1.0, 1.0 / 400.0) : vec4(t.xy, sqrt(max(0.0, 1.0 - dot(t.xy, t.xy))), 1.0 / d); }
-float pr(vec4 a, vec4 l, vec4 r) { float m = max(a.a, max(l.a, r.a)); if (m < 0.004) return 0.0; float dist = 1.0 / m, e = smoothstep(0.006, 0.018, abs(l.a + r.a - 2.0 * a.a) / m) * smoothstep(190.0, 60.0, dist);
-  float g = max(1.0 - dot(a.xyz, l.xyz), 1.0 - dot(a.xyz, r.xyz)); return max(e, smoothstep(0.25, 0.65, g) * 0.75 * smoothstep(45.0, 14.0, dist)); }
-void main() { vec4 a = g4(v); vec2 o = px * k * 0.5; float e = max(pr(a, g4(v - vec2(o.x, 0.0)), g4(v + vec2(o.x, 0.0))), pr(a, g4(v - vec2(0.0, o.y)), g4(v + vec2(0.0, o.y))));
-  vec3 q = texture2D(c, v).rgb; q = mix(q, q * q * 0.35 + vec3(0.012, 0.007, 0.012), e * 0.8); gl_FragColor = vec4(q, 1.0);
+float pr(vec4 a, vec4 l, vec4 r) { float m = max(a.a, max(l.a, r.a)); if (m < 0.004) return 0.0; float dist = 1.0 / m, e = smoothstep(0.004, 0.012, abs(l.a + r.a - 2.0 * a.a) / m) * smoothstep(300.0, 90.0, dist);
+  float g = max(1.0 - dot(a.xyz, l.xyz), 1.0 - dot(a.xyz, r.xyz)); return max(e, smoothstep(0.2, 0.55, g) * 0.92 * smoothstep(90.0, 25.0, dist)); }
+void main() { vec4 a = g4(v); vec2 o = px * floor(max(1.0, k * mix(1.35, 0.75, smoothstep(15.0, 120.0, 1.0 / a.a))) + 0.5); float e = max(pr(a, g4(v - vec2(o.x, 0.0)), g4(v + vec2(o.x, 0.0))), pr(a, g4(v - vec2(0.0, o.y)), g4(v + vec2(0.0, o.y))));
+  vec3 q = texture2D(c, v).rgb; q = mix(q, q * q * 0.12 + vec3(0.008, 0.005, 0.008), e * 0.95 * on); gl_FragColor = vec4(q, 1.0);
 #include <encodings_fragment>
 }` });
-let cRT, nRT; const qs = new THREE.Scene(), qc = new THREE.Camera(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), INK); quad.frustumCulled = false; qs.add(quad);
+// Smoothing over time, the same as in the city (city_mat.js): every picture is moved by a part of a pixel and mixed into the previous one, shifted to the new camera.
+const VS = 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', TAA = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VS,
+  uniforms: { c: { value: null }, d: { value: null }, h: { value: null }, px: { value: new THREE.Vector2() }, hp: { value: new THREE.Vector2() }, ray: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2() }, re: { value: new THREE.Matrix4() }, k: { value: 1 }, loose: { value: 0 } },
+  fragmentShader: `uniform sampler2D c, d, h; uniform vec2 px, hp, ray, nf; uniform mat4 re; uniform float k, loose; varying vec2 v;
+void main() { vec3 c0 = texture2D(c, v).rgb, lo = c0, hi = c0, m1 = c0, m2 = c0 * c0; float z = texture2D(d, v).r;
+  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { if (x == 0 && y == 0) continue; vec2 q = v + px * vec2(x, y); vec3 t = texture2D(c, q).rgb; lo = min(lo, t); hi = max(hi, t); m1 += t; m2 += t * t; z = min(z, texture2D(d, q).r); }
+  float D = nf.x * nf.y / (nf.y - z * (nf.y - nf.x)); vec4 p = re * vec4(vec3((v * 2.0 - 1.0) * ray, -1.0) * D, 1.0); vec2 u = p.xy / p.w * 0.5 + 0.5;
+  vec2 s = u / hp, b = floor(s - 0.5) + 0.5, f = s - b, w0 = f * (f * (-0.5 * f + 1.0) - 0.5), w1 = f * f * (1.5 * f - 2.5) + 1.0, w2 = f * (f * (-1.5 * f + 2.0) + 0.5), w3 = f * f * (0.5 * f - 0.5), w = w1 + w2, A = (b - 1.0) * hp, C = (b + w2 / w) * hp, E = (b + 2.0) * hp;
+  vec3 o = texture2D(h, C).rgb * w.x * w.y + texture2D(h, vec2(C.x, A.y)).rgb * w.x * w0.y + texture2D(h, vec2(A.x, C.y)).rgb * w0.x * w.y + texture2D(h, vec2(E.x, C.y)).rgb * w3.x * w.y + texture2D(h, vec2(C.x, E.y)).rgb * w.x * w3.y;
+  o = max(o / (w.x * w.y + w.x * w0.y + w0.x * w.y + w3.x * w.y + w.x * w3.y), 0.0); vec3 m = m1 / 9.0, sd = sqrt(max(m2 / 9.0 - m * m, 0.0)) * 1.5; vec3 oc = clamp(o, max(lo, m - sd), min(hi, m + sd));
+  bool out1 = p.w <= 0.0 || u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0; gl_FragColor = vec4(mix(mix(oc, o, loose), c0, out1 ? 1.0 : k), 1.0); }` });
+const OUT = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { c: { value: null } }, vertexShader: VS, fragmentShader: 'uniform sampler2D c; varying vec2 v; void main() { gl_FragColor = vec4(texture2D(c, v).rgb, 1.0);\n#include <encodings_fragment>\n}' });
+const half = o => new THREE.WebGLRenderTarget(1, 1, Object.assign({ type: THREE.HalfFloatType, depthBuffer: false }, o)), hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+let cRT, nRT, aRT, HI, hk = 0, hn = 0, seen = false, DPR = 1; const VP = new THREE.Matrix4(), VN = new THREE.Matrix4(); S.still = 0; const qs = new THREE.Scene(), qc = new THREE.Camera(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), INK); quad.frustumCulled = false; qs.add(quad); const full = (m, t) => { quad.material = m; R.setRenderTarget(t); R.render(qs, qc); };
 S.init = async (canvas, o = {}) => {
   R = S.R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.NoToneMapping;
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.shadowMap.autoUpdate = false;
   scene = S.scene = new THREE.Scene(); cam = S.cam = new THREE.PerspectiveCamera(50, 1, 0.2, 400); S.center = new V3(24.5, 3, -25); S.wild = o.wild || 0;
   const [pal, st] = await Promise.all(['palette.json', 'style.json'].map(f => fetch2(D0 + f).then(r => r.json()))); MT = S.MT = BgMat(pal); style = S.style = Object.assign(st, { key: 'viktoriansky', has: new Set(st.parts) }); ST.viktoriansky = style;
   const p = (o.pitch || -40) * Math.PI / 180, y = (o.yaw == null ? -42 : o.yaw) * Math.PI / 180; SUN.set(-Math.cos(p) * Math.cos(y), -Math.sin(p), -Math.cos(p) * Math.sin(y));
-  sun = S.light = new THREE.DirectionalLight(0xfff1da, .66); sun.castShadow = true; sun.shadow.mapSize.set(o.shadow || 4096, o.shadow || 4096); sun.shadow.bias = -0.0003; sun.shadow.radius = 1.5; hemi = new THREE.HemisphereLight(0xb9ccf5, 0xd3c6b4, .47); scene.add(sun, sun.target, hemi);
+  sun = S.light = new THREE.DirectionalLight(0xfff1da, .74); sun.castShadow = true; sun.shadow.mapSize.set(o.shadow || 4096, o.shadow || 4096); sun.shadow.bias = -0.0003; sun.shadow.radius = 1.5; hemi = new THREE.HemisphereLight(0xb9ccf5, 0xd3c6b4, .47); scene.add(sun, sun.target, hemi);
   const dome = S.dome = new THREE.Group(), sk = new THREE.Mesh(new THREE.SphereGeometry(200, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: SKYF })); sk.renderOrder = -2;
   dome.add(sk, clouds()); dome.children.forEach(x => { x.frustumCulled = false; }); dome.userData.noInk = 1; scene.add(dome);
   const gg = new THREE.CircleGeometry(190, 48); gg.rotateX(-Math.PI / 2); const gnd = S.ground = new THREE.Mesh(gg, MT.ground()); gnd.receiveShadow = true; scene.add(gnd); S.shadow(new THREE.Box3(new V3(-10, 0, -10), new V3(10, 10, 10)));
 };
-S.size = (w, h, dpr = 1) => { R.setPixelRatio(dpr); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); const W = Math.floor(w * dpr), H = Math.floor(h * dpr); [cRT, nRT].forEach(t => t && t.dispose());
-  cRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }); nRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-  INK.uniforms.c.value = cRT.texture; INK.uniforms.n.value = nRT.texture; INK.uniforms.px.value.set(1 / W, 1 / H); INK.uniforms.k.value = Math.max(2, 2 * Math.round(dpr)); S.dirty = true; };
+S.size = (w, h, dpr = 1) => { R.setPixelRatio(dpr); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); const W = Math.floor(w * dpr), H = Math.floor(h * dpr); [cRT, nRT].forEach(t => { if (t) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); } });
+  cRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(W, H, THREE.UnsignedIntType) }); nRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  if (!aRT) { aRT = half(); HI = [half(), half()]; } aRT.setSize(W, H); DPR = dpr; INK.uniforms.c.value = cRT.texture; INK.uniforms.n.value = nRT.texture; INK.uniforms.px.value.set(1 / W, 1 / H); INK.uniforms.k.value = dpr; S.dirty = true; };
 S.pump = () => {};
 S.render = () => {
   if (S.over) {                                                          // Streets: only the outlines, on top of the city page (street.js)
     if (S.follow) S.follow(); cam.updateMatrixWorld(); const ks = scene.children, o = S.ex && S.ex.ov; scene.children = o ? [o] : []; R.setRenderTarget(null); R.setClearColor(0, 0); R.clear(); R.render(scene, cam); scene.children = ks; return; }
   cam.updateMatrixWorld(); S.dome.position.set(cam.position.x, 0, cam.position.z);
-  if (!S.ink) { R.setRenderTarget(null); R.render(scene, cam); return; }
+  const W = cRT.width, H = cRT.height, old = HI[hk], now = HI[1 - hk], U = TAA.uniforms, st = S.still, tn = Math.tan(cam.fov * Math.PI / 360); hn = hn % 16 + 1; if (now.width !== W || now.height !== H) now.setSize(W, H);
+  VN.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); U.re.value.multiplyMatrices(VP, cam.matrixWorld); VP.copy(VN); U.ray.value.set(tn * cam.aspect, tn); U.nf.value.set(cam.near, cam.far); U.px.value.set(1 / W, 1 / H); U.hp.value.set(1 / old.width, 1 / old.height);
+  U.c.value = aRT.texture; U.d.value = cRT.depthTexture; U.h.value = old.texture; U.k.value = seen ? Math.max(1 / 32, st > 8 ? 1 / (st - 3) : st ? .15 : .1) : 1; U.loose.value = st > 8 ? 1 : 0; INK.uniforms.on.value = S.ink ? 1 : 0; cam.setViewOffset(W, H, hal(hn, 2) - .5, hal(hn, 3) - .5, W, H);
   R.setRenderTarget(cRT); R.render(scene, cam); const hid = [], soft = []; scene.traverse(x => { if (x.userData.soft) soft.push([x, x.material]); if (x.visible && (x.userData.noInk || x.userData.noAO || x.userData.soft)) { x.visible = false; hid.push(x); } });
   scene.overrideMaterial = NM; R.setRenderTarget(nRT); R.setClearColor(0, 0); R.clear(); R.render(scene, cam); scene.overrideMaterial = null;
   if (soft.length) { const ks = scene.children; scene.children = soft.map(x => x[0]); soft.forEach(x => { x[0].visible = true; x[0].material = NMS; }); R.autoClear = false; R.render(scene, cam); R.autoClear = true; soft.forEach(x => { x[0].material = x[1]; }); scene.children = ks; }
-  hid.forEach(x => x.visible = true); R.setRenderTarget(null); R.render(qs, qc);
+  hid.forEach(x => x.visible = true); cam.clearViewOffset(); full(INK, aRT); full(TAA, now); OUT.uniforms.c.value = now.texture; full(OUT, null); hk = 1 - hk; seen = true;
 };
 })();

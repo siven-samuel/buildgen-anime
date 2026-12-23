@@ -20,14 +20,15 @@ const mat = it => {                                                     // = vie
   const Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]];
   return new THREE.Matrix4().set(X[0] * sc, Z[0] * sz, Y[0] * sy, p[0] / 100, X[2] * sc, Z[2] * sz, Y[2] * sy, p[2] / 100, X[1] * sc, Z[1] * sz, Y[1] * sy, p[1] / 100, 0, 0, 0, 1);
 };
+const fetch2 = (f, n = 3) => fetch(f).catch(e => n ? new Promise(r => setTimeout(r, 400)).then(() => fetch2(f, n - 1)) : Promise.reject(e));   // a lost connection is tried again
 export const makeKit = async (shapeGeo, D0) => {
-  const js = f => fetch(D0 + f).then(r => { if (!r.ok) throw Error('missing ' + f); return r.json(); }), [PAL, style, FAR] = await Promise.all(['palette.json', 'style.json', 'far.json'].map(js)), C = {};
+  const js = f => fetch2(D0 + f).then(r => { if (!r.ok) throw Error('missing ' + f); return r.json(); }), [PAL, style, FAR] = await Promise.all(['palette.json', 'style.json', 'far.json'].map(js)), C = {};
   for (const k in PAL) if (k !== '_') C[k] = new THREE.Color('#' + PAL[k][1]);
   const kindOf = (name, part) => name === 'sage' || name === 'wall' ? K.tint : /^brick/.test(name) && /^ZvKomin/.test(part) ? K.brick : K.plain;
   const hs = k => k[3] === K.tint ? [0, 0, 0, K.tint] : k;               // colour of the house
   const M = {}, parts = new Set(style.parts);
   // a model file -> {P, N, C, I} with the same vertex layout as Buf
-  const load = (dir, n) => M[dir + n] || (M[dir + n] = fetch(D0 + dir + n + '.bin').then(r => { if (!r.ok) throw Error('missing ' + dir + n); return r.arrayBuffer(); }).then(b => {
+  const load = (dir, n) => M[dir + n] || (M[dir + n] = fetch2(D0 + dir + n + '.bin').then(r => { if (!r.ok) throw Error('missing ' + dir + n); return r.arrayBuffer(); }).then(b => {
     const hl = new DataView(b).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, hl))), o0 = 4 + hl, B = new Buf();
     for (const s of H.s) { const p = new Int16Array(b, o0 + s.o[0], s.n * 3), q = new Int8Array(b, o0 + s.o[1], s.n * 3), ix = new Uint8Array(b, o0 + s.o[2], s.n), I = s.w === 2 ? new Uint16Array(b, o0 + s.o[3], s.i) : new Uint32Array(b, o0 + s.o[3], s.i), v0 = B.n; B.need(s.n, s.i);
       const gl = /glass|flame/.test(s.m), cols = H.pal.map(k => gl ? (/Lampa/.test(n) ? enc(C.lamp, K.lamp) : [0, 0, 0, K.glass]) : hs(enc(C[k], kindOf(k, n))));
