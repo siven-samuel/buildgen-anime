@@ -2,12 +2,13 @@
 //   city.html            the visitor's own street (buildings + roads of the Streets tab, saved in the browser), or the sample city when there is none
 //   city.html?sample=1   the sample city: ?n=300 houses
 //   city.html?embed=1    the picture under the Streets tab: street.js gives the street (setStreet) and the camera (follow)
+//   city.html?walk=1     walk through it with the girl at once (hero.js; the button Walk)
 // More: ?gl=1 WebGL2 instead of WebGPU  ?near= ?mid= ?far= distances in metres  ?ink=0 no outlines  ?dpr=1  ?view=sky|roof|street
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { OrbitControls } from './lib/r188/OrbitControls.js';
 import { makeKit } from './city_geo.js';
-import { cityMaterial, inkPipeline, skyNode, clouds, groundMaterial, plantMaterial, rockMaterial, seaMaterial } from './city_mat.js';
+import { cityMaterial, inkPipeline, skyNode, clouds, groundMaterial, plantMaterial, rockMaterial, seaMaterial, heroShadow } from './city_mat.js';
 const { uniform, uniformArray } = TSL, Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) ? +Q.get(k) : d, $ = id => document.getElementById(id), say = t => { const e = $('load'); e.hidden = !t; e.textContent = t || ''; };
 const TOUCH = matchMedia('(pointer: coarse)').matches, INKON = num('ink', 1), EMBED = !!num('embed', 0), CELL = 24, ROADW = 9, NEAR = 9, NEARF = 24, LV = ['mid', 'far', 'dot'], V3 = THREE.Vector3, UP = new V3(0, 1, 0);
 const S = window.City = { err: [], stat: {}, lod: { near: num('near', TOUCH ? 12 : 18), mid: num('mid', TOUCH ? 38 : 60), far: num('far', TOUCH ? 110 : 190) }, ready: false, views: {} }; addEventListener('error', e => S.err.push(e.message)); addEventListener('unhandledrejection', e => { S.err.push(String(e.reason && e.reason.stack || e.reason)); say('Error: ' + e.reason); });
@@ -17,9 +18,10 @@ if (EMBED) document.body.classList.add('embed');
 const main = async () => {
   const canvas = $('c'), R = S.R = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: !!num('gl', 0), powerPreference: 'high-performance' }); await R.init(); S.gpu = !!R.backend.isWebGPUBackend;
   R.toneMapping = THREE.NoToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
-  const scene = S.scene = new THREE.Scene(), cam = S.cam = new THREE.PerspectiveCamera(50, 1, .5, 2600), ctl = S.ctl = new OrbitControls(cam, canvas); ctl.maxPolarAngle = 1.54; ctl.minDistance = 3; ctl.maxDistance = 900; ctl.zoomToCursor = true; ctl.enabled = !EMBED; ctl.rotateSpeed = .35; if (!EMBED) window.Fly(cam, ctl, { near: true, min: p => !S.isl || S.isl.inside(p.x, p.z, -9) ? 1.2 : 2.5 - S.isl.H });   // arrow keys
+  const scene = S.scene = new THREE.Scene(), cam = S.cam = new THREE.PerspectiveCamera(50, 1, .5, 2600), ctl = S.ctl = new OrbitControls(cam, canvas); ctl.maxPolarAngle = 1.54; ctl.minDistance = 3; ctl.maxDistance = 900; ctl.zoomToCursor = true; ctl.enabled = !EMBED; ctl.rotateSpeed = .35; let WK = null; if (!EMBED) window.Fly(cam, ctl, { near: true, free: () => !(WK && WK.on), min: p => !S.isl || S.isl.inside(p.x, p.z, -9) ? 1.2 : 2.5 - S.isl.H });   // arrow keys
   const SUN = new V3(-Math.cos(-.698) * Math.cos(-.733), Math.sin(.698), -Math.cos(-.698) * Math.sin(-.733)), sun = new THREE.DirectionalLight(new THREE.Color(.845, .74, .43), Math.PI), hemi = new THREE.HemisphereLight(new THREE.Color(.155, .26, .57), new THREE.Color(.17, .26, .49), Math.PI), SR = 130; scene.add(sun, sun.target, hemi);
   sun.castShadow = true; sun.shadow.mapSize.setScalar(TOUCH ? 2048 : 4096); Object.assign(sun.shadow.camera, { left: -SR, right: SR, top: SR, bottom: -SR, near: 1, far: 420 }); sun.shadow.camera.layers.set(1); sun.shadow.bias = -.0004; sun.shadow.normalBias = .06; sun.shadow.autoUpdate = false;
+  const SX = new V3().crossVectors(UP, SUN).normalize(), SY = new V3().crossVectors(SUN, SX), HS = heroShadow(SUN, SX, SY, TOUCH ? 256 : 512); sun.shadow.filterNode = HS.filter;
   const CL = clouds([SUN.x, SUN.y, SUN.z]); scene.add(CL); scene.backgroundNode = skyNode(); scene.fog = new THREE.Fog(0xa4cbe0, 260, 1500);
   // the meadow (nature.js): one big ground + plants around the camera, which grow only where no road and no house is
   const FOG = { c: uniform(scene.fog.color), a: uniform(260), b: uniform(1500) }, RANGE = num('grass', TOUCH ? 18 : 42), CH = 8, range = uniform(RANGE), gnd = S.gnd = new THREE.Mesh(new THREE.BufferGeometry(), groundMaterial(FOG)); gnd.receiveShadow = true;
@@ -35,11 +37,13 @@ const main = async () => {
   const occupy = (B, houses) => {                                      // map of taken places: triangles of the roads and everything of a house that touches the ground
     chunks.clear(); plantAt = [1e9, 0]; const F = []; for (const h of houses) { const e = h.M.elements; for (const [x, z, ax, az, bx, bz] of h.src.foot) F.push([e[0] * x + e[8] * z + e[12], e[2] * x + e[10] * z + e[14], e[0] * ax + e[8] * az, e[2] * ax + e[10] * az, e[0] * bx + e[8] * bz, e[2] * bx + e[10] * bz]); }
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; const ext = (x, z) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }, P = B.geo().attributes.position, I = B.geo().index; for (let i = 0; i < P.count; i++) ext(P.getX(i), P.getZ(i)); for (const f of F) { ext(f[0], f[1]); } if (x0 > x1) { OC = null; island(-40, 40, -40, 40); return; } island(x0, x1, z0, z1);
-    x0 -= 20; z0 -= 20; x1 += 20; z1 += 20; const s = Math.max(.3, Math.sqrt((x1 - x0) * (z1 - z0) / 9e6)), w = Math.ceil((x1 - x0) / s), h = Math.ceil((z1 - z0) / s), a = new Uint8Array(w * h); OC = { x: x0, z: z0, s, w, h, a };
-    const dot = (x, z) => { a[Math.floor((z - z0) / s) * w + Math.floor((x - x0) / s)] = 1; };
-    for (const [x, z, ax, az, bx, bz] of F) { const n = Math.ceil(Math.hypot(ax, az) / s * 2) + 1, m = Math.ceil(Math.hypot(bx, bz) / s * 2) + 1; for (let i = -n; i <= n; i++) for (let j = -m; j <= m; j++) dot(x + ax * i / n + bx * j / m, z + az * i / n + bz * j / m); }
-    for (let i = 0; i < I.count; i += 3) { const [p, q, r] = [0, 1, 2].map(k => { const v = I.getX(i + k); return [P.getX(v), P.getZ(v)]; }), ar = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); if (Math.abs(ar) < 1e-6) continue; const zs = [p, q, r].map(v => v[1]), e = [[p, q], [q, r], [r, p]];
-      for (let j = Math.floor((Math.min(...zs) - z0) / s) - 1; j <= Math.ceil((Math.max(...zs) - z0) / s); j++) { const z = z0 + (j + .5) * s, X = []; for (const [u, v] of e) if ((u[1] <= z) !== (v[1] <= z)) X.push(u[0] + (z - u[1]) / (v[1] - u[1]) * (v[0] - u[0])); if (X.length < 2) continue; for (let k = Math.floor((Math.min(...X) - x0) / s); k <= Math.floor((Math.max(...X) - x0) / s); k++) a[j * w + k] = 1; } } };
+    x0 -= 20; z0 -= 20; x1 += 20; z1 += 20; const s = Math.max(.3, Math.sqrt((x1 - x0) * (z1 - z0) / 9e6)), w = Math.ceil((x1 - x0) / s), h = Math.ceil((z1 - z0) / s), a = new Uint8Array(w * h), y = new Uint8Array(w * h); OC = { x: x0, z: z0, s, w, h, a, y };   // y = height of the ground there in cm
+    const dot = (x, z, c) => { const i = Math.floor((z - z0) / s) * w + Math.floor((x - x0) / s); a[i] = 1; if (c > y[i]) y[i] = c; };
+    for (const h of houses) { const e = h.M.elements; for (const [x, z, ax, az, bx, bz, , t] of h.src.sol) if (t * h.sc <= .35) F.push([e[0] * x + e[8] * z + e[12], e[2] * x + e[10] * z + e[14], e[0] * ax + e[8] * az, e[2] * ax + e[10] * az, e[0] * bx + e[8] * bz, e[2] * bx + e[10] * bz, Math.round((t * h.sc + e[13]) * 100)]); }
+    for (const [x, z, ax, az, bx, bz, c] of F) { const n = Math.ceil(Math.hypot(ax, az) / s * 2) + 1, m = Math.ceil(Math.hypot(bx, bz) / s * 2) + 1; for (let i = -n; i <= n; i++) for (let j = -m; j <= m; j++) dot(x + ax * i / n + bx * j / m, z + az * i / n + bz * j / m, c); }
+    for (let i = 0; i < I.count; i += 3) { const [p, q, r] = [0, 1, 2].map(k => { const v = I.getX(i + k); return [P.getX(v), P.getZ(v)]; }), ar = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); if (Math.abs(ar) < 1e-6) continue; const zs = [p, q, r].map(v => v[1]), e = [[p, q], [q, r], [r, p]], top = Math.round(100 * Math.max(P.getY(I.getX(i)), P.getY(I.getX(i + 1)), P.getY(I.getX(i + 2))));
+      for (let j = Math.floor((Math.min(...zs) - z0) / s) - 1; j <= Math.ceil((Math.max(...zs) - z0) / s); j++) { const z = z0 + (j + .5) * s, X = []; for (const [u, v] of e) if ((u[1] <= z) !== (v[1] <= z)) X.push(u[0] + (z - u[1]) / (v[1] - u[1]) * (v[0] - u[0])); if (X.length < 2) continue; for (let k = Math.floor((Math.min(...X) - x0) / s); k <= Math.floor((Math.max(...X) - x0) / s); k++) { a[j * w + k] = 1; if (top > y[j * w + k]) y[j * w + k] = top; } } } };
+  S.ground = (x, z) => { if (!OC) return 0; const i = Math.floor((x - OC.x) / OC.s), j = Math.floor((z - OC.z) / OC.s); return i < 0 || j < 0 || i >= OC.w || j >= OC.h ? 0 : OC.y[j * OC.w + i] / 100; };
   const grow = p => {                                                   // plants of the squares around the camera; again only after a few metres
     if (p.y > RANGE) { if (plantTri) { for (const q of PL) q.x.visible = false; plantTri = 0; plantAt = [1e9, 0]; } return; } if (Math.hypot(p.x - plantAt[0], p.z - plantAt[1]) < 2.5) return; plantAt = [p.x, p.z]; const n = PL.map(() => 0), R1 = RANGE + 3, c0 = v => Math.floor((v - R1) / CH), c1 = v => Math.floor((v + R1) / CH); plantTri = 0;
     if (chunks.size > 900) chunks.clear();
@@ -53,7 +57,7 @@ const main = async () => {
   const drop = M => { scene.remove(M.x); M.g.dispose(); }, fill = (M, n) => { if (!M.tri) n = 0; if (!n && !M.g.instanceCount) return; M.g.instanceCount = n; M.x.visible = n > 0; M.ib.needsUpdate = true; };
   const put16 = (a, o, e, c, w) => { a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = c.r; a[o + 13] = c.g; a[o + 14] = c.b; a[o + 15] = w; }, setH = (M, j, h) => put16(M.ib.array, j * 16, h.M.elements, h.tint, h.seed);
   // the world: H = houses and street furniture {k: type key, M, tint, seed}, TY = {key: type (city_geo build) + its meshes}, PM = near parts, GM = roads
-  let H = S.H = [], GM = null; const TY = S.TY = new Map(), PM = S.PM = {}; let fogN = 260, fogF = 1500, nearKey = '', shX = 1e9, shK = 1, dirty = true; const SX = new V3().crossVectors(UP, SUN).normalize(), SY = new V3().crossVectors(SUN, SX);
+  let H = S.H = [], GM = null; const TY = S.TY = new Map(), PM = S.PM = {}; let fogN = 260, fogF = 1500, nearKey = '', shX = 1e9, shK = 1, dirty = true;
   const setWorld = (types, houses, ground) => {                          // types: Map key -> house of city_geo
     const cnt = {}; for (const h of houses) cnt[h.k] = (cnt[h.k] || 0) + 1;
     for (const [k, t] of TY) if (!cnt[k] || types.get(k) !== t.src) { for (const q in t.m) drop(t.m[q]); TY.delete(k); }
@@ -63,7 +67,7 @@ const main = async () => {
     for (const h of houses) { const t = types.get(h.k), b = t.box; h.t = TY.get(h.k); h.src = t; h.furn = !!t.furn; h.sc = new V3().setFromMatrixColumn(h.M, 1).length(); h.c = new V3(b.x, (b.y + b.h) / 2, b.z).applyMatrix4(h.M); h.r = (Math.hypot(b.hx, b.hz, (b.h - b.y) / 2) + (h.furn ? 0 : 4)) * h.sc; const e = h.M.elements; h.ax = e[0] / h.sc; h.az = e[2] / h.sc; h.hx = b.hx * h.sc; h.hz = b.hz * h.sc; h.hy = (b.h - b.y) / 2 * h.sc; h.id = ++S.ids; }
     if (GM) { drop(GM); GM.g.dispose(); } GM = mesh(ground, 1); put16(GM.ib.array, 0, new THREE.Matrix4().elements, WALLS[0], 0); fill(GM, 1); occupy(ground, houses);
     { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const h of houses) { x0 = Math.min(x0, h.c.x); x1 = Math.max(x1, h.c.x); z0 = Math.min(z0, h.c.z); z1 = Math.max(z1, h.c.z); } const q = houses.length ? Math.hypot(x1 - x0, z1 - z0) : 0; fogN = Math.max(260, q * .55); fogF = Math.min(2500, Math.max(1500, q * 2.6)); }
-    H = S.H = houses; S.nh = houses.filter(h => !h.furn).length; nearKey = '-'; shX = 1e9; dirty = true; still = 0;
+    H = S.H = houses; S.nh = houses.filter(h => !h.furn).length; nearKey = '-'; shX = 1e9; dirty = true; still = 0; if (WK) WK.changed();
   }; S.ids = 0;
 
   // ---------------------------------------------------------------- which copy every house gets; near parts only when the set changes
@@ -90,13 +94,15 @@ const main = async () => {
   };
 
   // ---------------------------------------------------------------- pictures are smoothed over time (city_mat.js inkPipeline); resolution follows the speed while the camera moves; standing still = STILL more pictures in full resolution, then nothing is drawn
-  const ink = S.ink = inkPipeline(R, scene, cam, { samples: 1 }), STILL = 40, FINE = num('dpr', Math.min(devicePixelRatio, 2)); let fast = Math.min(FINE, TOUCH ? 1.25 : 1.5), cur = 0, lt = 0, still = 0, seaL = 0, slow = 0, good = 0, W = 0, HH = 0; S.spin = 0; ink.on.value = INKON;
+  const ink = S.ink = inkPipeline(R, scene, cam, { samples: 1 }), STILL = 40, FINE = num('dpr', Math.min(devicePixelRatio, 2)); let fast = Math.min(FINE, TOUCH ? 1.25 : 1.5), cur = 0, lt = 0, still = 0, seaL = 0, slow = 0, good = 0, top = 9, topT = 0, W = 0, HH = 0; S.spin = 0; ink.on.value = INKON;
   const setRes = d => { if (d === cur) return; cur = d; R.setPixelRatio(d); R.setSize(W, HH, false); }, size = () => { if (!innerWidth || !innerHeight) return; W = innerWidth; HH = innerHeight; cur = 0; cam.aspect = W / HH; cam.updateProjectionMatrix(); dirty = true; }; size(); addEventListener('resize', size); ctl.addEventListener('change', () => { dirty = true; });
-  const draw = S.draw = (q = 'fast', n = 0) => { const d1 = q === 'fine' ? FINE : fast; if (!W || !GM) return; if (S.hold) R._nodes.nodeFrame.update();   /* measuring: the scene pass runs only once per frame number */ setRes(q === 'fine' ? FINE : fast); CL.position.copy(cam.position); select(); ink.render(canvas.width, canvas.height, n, d1); };
+  const draw = S.draw = (q = 'fast', n = 0) => { const d1 = q === 'fine' ? FINE : fast; if (!W || !GM) return; if (S.hold) R._nodes.nodeFrame.update();   /* measuring: the scene pass runs only once per frame number */ setRes(q === 'fine' ? FINE : fast); CL.position.copy(cam.position); select(); if (WK) WK.before(); ink.render(canvas.width, canvas.height, n, d1); };
   const info = () => { if (!EMBED) $('info').textContent = `${S.gpu ? 'WebGPU' : 'WebGL'} · ${S.nh} houses · ${(S.stat.tri / 1e6).toFixed(2)} M triangles · ${still >= STILL ? 'full quality' : Math.round(S.fps) + ' fps, scale ' + cur.toFixed(2)}`; };
   // time of whole frames incl. the graphics card (it waits for the card after every frame, so it is not capped by the screen)
   S.measure = async (n = 30) => { S.hold = 1; const done = () => S.gpu ? R.backend.device.queue.onSubmittedWorkDone() : new Promise(r => { const g = R.backend.gl, f = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0), c = new MessageChannel(); g.flush(); c.port1.onmessage = () => { const x = g.clientWaitSync(f, 0, 0); if (x === g.ALREADY_SIGNALED || x === g.CONDITION_SATISFIED) { g.deleteSync(f); r(); } else c.port2.postMessage(0); }; c.port2.postMessage(0); }); draw(); await done(); let cpu = 0; const t0 = performance.now(); for (let i = 0; i < n; i++) { const a = performance.now(); draw(); cpu += performance.now() - a; await done(); } const ms = (performance.now() - t0) / n; S.hold = 0; return { ms: +ms.toFixed(1), cpu: +(cpu / n).toFixed(1), tri: S.stat.tri, cnt: S.cnt }; };
-  S.view = k => { const v = k === 'coast' ? S.coast : S.views[k]; if (!v) return; cam.position.set(...v[0]); ctl.target.set(...v[1]); ctl.update(); dirty = true; };
+  S.view = k => { const v = k === 'coast' ? S.coast : S.views[k]; if (!v) return; if (WK) WK.stop(); cam.position.set(...v[0]); ctl.target.set(...v[1]); ctl.update(); dirty = true; };
+  // the girl and everything about walking is loaded only when somebody wants to walk
+  S.walk = async () => { if (WK) return WK.on ? WK.stop() : WK.start(); if (S.busy) return; S.busy = 1; for (let i = 0; !S.ready && i < 1500; i++) await new Promise(r => setTimeout(r, 60)); say('Loading the character…'); try { const { makeHero } = await import('./hero.js'); WK = S.hero = await makeHero({ S, R, scene, cam, ctl, canvas, SUN, HS, ink, TOUCH, MOVE, IS: () => IS, H: () => H, redraw: () => { dirty = true; } }); WK.start(); say(''); } catch (e) { S.err.push(String(e.stack || e)); say('The character could not be loaded.'); setTimeout(() => say(''), 4000); } S.busy = 0; };
   S.follow = (p, t, fov, inkOn) => { cam.position.set(...p); cam.up.set(0, 1, 0); cam.lookAt(...t); if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } ink.on.value = inkOn ? 1 : 0; dirty = true; };
   const quadXZ = (B, x0, x1, z0, z1, y, c, kd = 0) => kit.quad(B, [new V3(x0, y, z0), new V3(x1, y, z0), new V3(x1, y, z1), new V3(x0, y, z1)], UP, kit.enc(kit.C[c], kd));
 
@@ -147,12 +153,12 @@ const main = async () => {
   else {
     const own = !num('sample', 0) && !Q.has('b') && await mine(true); if (!own) await sample();
     $('src').textContent = own ? 'Sample city' : 'My street'; $('src').href = own ? 'city.html?sample=1' : 'city.html'; if (!own && !num('sample', 0)) $('src').hidden = true;
-    S.view(Q.get('view') || 'sky'); say('');
+    S.view(Q.get('view') || 'sky'); say(''); if (num('walk', 0)) S.walk();
     if (own) { let tm = 0, busy = 0; const upd = async () => { if (busy) { tm = setTimeout(upd, 300); return; } busy = 1; try { await mine(false); } finally { busy = 0; } }; addEventListener('storage', e => { if (/^bg-anime-(street|docs)$/.test(e.key || '')) { clearTimeout(tm); tm = setTimeout(upd, 400); } }); }   // changes made in the other tab show up here
   }
-  R.setAnimationLoop(() => { const t = performance.now(), dt = t - lt; lt = t; if (S.hold || !GM) return; if (MOVE) { seaT = (seaT + Math.min(dt, 100) / 1000) % (64 * 29 / 1.7); sea.material.time.value = seaT; } if (S.spin) { cam.position.sub(ctl.target).applyAxisAngle(UP, S.spin * Math.min(dt, 50) / 1000).add(ctl.target); dirty = true; } if (!EMBED) ctl.update();
+  R.setAnimationLoop(() => { const t = performance.now(), dt = t - lt; lt = t; if (S.hold || !GM) return; if (MOVE) { seaT = (seaT + Math.min(dt, 100) / 1000) % (64 * 29 / 1.7); sea.material.time.value = seaT; } if (S.spin) { cam.position.sub(ctl.target).applyAxisAngle(UP, S.spin * Math.min(dt, 50) / 1000).add(ctl.target); dirty = true; } if (WK && WK.on) { if (WK.tick(Math.min(dt, 120) / 1000)) dirty = true; } else if (!EMBED) ctl.update();
     if (dirty) { dirty = false; if (still === 0 && dt < 200) { S.dt = S.dt ? S.dt * .95 + dt * .05 : dt; S.fps = 1000 / S.dt; // resolution down when frames are late, slowly up again when there is time
-        if (dt > 21) { good = 0; if (++slow > 5 && fast > .75) { fast = Math.max(.75, fast * .9); slow = 0; } } else { slow = Math.max(0, slow - 1); if (++good > 150 && fast < Math.min(FINE, 1.5)) { fast = Math.min(FINE, 1.5, fast * 1.06); good = 0; } } } still = 0; draw('fast'); if (S.fps) info(); }
+        if (dt > 21) { good = 0; if (++slow > 5 && fast > .75) { top = fast * .97; topT = t; fast = Math.max(.75, fast * .9); slow = 0; } } else { slow = Math.max(0, slow - 1); if (++good > (dt < 12 ? 20 : 60)) { good = 0; const q = Math.min(FINE, 1.5, fast * 1.08); if (q < top || t - topT > 20000) fast = q; } } } still = 0; draw('fast'); if (S.fps) info(); }
     else if (still < STILL) { draw('fine', ++still); if (still === STILL) info(); }
     else if (MOVE && IS && t - seaL > 30 && !(EMBED && frameElement && !frameElement.getClientRects().length)) {   // not under the Build tab, where the city is hidden
       draw('fine', ++still); seaL = t; } });
