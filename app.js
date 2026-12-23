@@ -126,7 +126,7 @@ const thumb = () => {                                                  // pictur
   const phone = matchMedia('(max-width:820px)').matches; S.ink = +(localStorage.getItem('bg-anime-ink') ?? 1); $('ink').checked = !!S.ink;
   $('ink').onchange = e => { S.ink = e.target.checked ? 1 : 0; last = performance.now(); localStorage.setItem('bg-anime-ink', S.ink); S.dirty = true; };
   [A.sty] = await Promise.all([fetch('data/styles.json').then(r => r.text()), Bg.load('data/core.json'), S.init($('c'), { wild: 90, shadow: phone ? 2048 : 4096 })]);
-  S.cam.fov = 40; S.size($('view').clientWidth, $('view').clientHeight, 1); C = A.C = new THREE.OrbitControls(S.cam, $('c')); C.enableDamping = true; C.maxPolarAngle = 1.53; C.addEventListener('change', () => { last = performance.now(); S.dirty = true; ln.push(); });
+  S.cam.fov = 40; S.size($('view').clientWidth, $('view').clientHeight, 1); C = A.C = new THREE.OrbitControls(S.cam, $('c')); C.enableDamping = true; C.rotateSpeed = .35; C.maxPolarAngle = 1.53; C.addEventListener('change', () => { last = performance.now(); S.dirty = true; ln.push(); });
   // arrows move the camera when nothing is selected (a selected part / building is moved by them instead)
   Fly(S.cam, C, { free: () => A.mode === 'street' ? !(A.stSel && A.stSel()) : !(A.sel && A.sel.length), start: () => { ln.own = 'view'; } });
   $('view').addEventListener('pointerenter', () => { if (A.mode !== 'street' || document.activeElement !== $('p')) return; const a = $('p').contentDocument.activeElement; if (!a || !a.matches('input,textarea,select')) { $('p').blur(); focus(); } });   // Streets: two separate cameras, the keys belong to the one under the mouse
