@@ -1,7 +1,6 @@
 // city_mat.js - the one material of the city (TSL, runs on WebGPU and on the WebGL2 fallback) and the ink pass. Same look as view_mat.js / view.js.
 import * as THREE from 'three';
 import * as T from 'three/tsl';
-import { fxaa } from './lib/r188/FXAANode.js';
 const { Fn, If, attribute, vec2, vec3, vec4, float, varying, fract, floor, mix, step, smoothstep, max, min, abs, dot, normalize, sqrt, fwidth, select, uniform, distance } = T;
 // light in three flat steps instead of a gradient
 class Steps extends THREE.LightingModel {
@@ -54,7 +53,27 @@ export const inkPipeline = (R, scene, cam, o) => {
   const g4 = Fn(([u]) => { const t = nd.sample(u).toVar(), d = t.z.add(t.w); return select(d.lessThan(.05), vec4(0, 0, 1, 1 / 1500), vec4(t.xy, sqrt(max(0, float(1).sub(dot(t.xy, t.xy)))), float(1).div(max(d, .05)))); });
   const pr = Fn(([a, l, r]) => { const m = max(a.w, max(l.w, r.w)), dist = float(1).div(m), e = smoothstep(.006, .018, abs(l.w.add(r.w).sub(a.w.mul(2))).div(m)).mul(smoothstep(320, 80, dist).mul(.9)), g = max(float(1).sub(dot(a.xyz, l.xyz)), float(1).sub(dot(a.xyz, r.xyz))); return max(e, smoothstep(.25, .65, g).mul(.75).mul(smoothstep(60, 16, dist))); });
   const out = Fn(() => { const a = g4(uv).toVar(), x = vec2(px.x, 0), y = vec2(0, px.y), e = max(pr(a, g4(uv.sub(x)), g4(uv.add(x))), pr(a, g4(uv.sub(y)), g4(uv.add(y)))), q = c.sample(uv).rgb.toVar(); return vec4(mix(q, q.mul(q).mul(.35).add(vec3(.012, .007, .012)), e.mul(.8).mul(on)), 1); });
-  const P = new THREE.RenderPipeline(R); P.outputNode = o.fxaa ? (P.outputColorTransform = false, fxaa(T.renderOutput(out()))) : out(); return { P, px, on, pass };
+  // Smoothing over time. Parts thinner than a pixel (shutters, window bars, outlines) blink when the camera turns, so every picture is moved by a part of a pixel
+  // and mixed into the previous one, which is first shifted to where the camera looks now. Nothing in the city moves, so depth and the two cameras are enough.
+  const rt = () => { const t = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }); t.texture.generateMipmaps = false; return t; }, A = rt(), HI = [rt(), rt()], pipe = n => { const P = new THREE.RenderPipeline(R); P.outputColorTransform = false; P.outputNode = n; return P; };
+  const re = uniform(new THREE.Matrix4()), ray = uniform(new THREE.Vector2(1, 1)), mixK = uniform(1), loose = uniform(0), gam = uniform(1.5), box = uniform(1), tune = { mix: .1, gam, box }, hpx = uniform(new THREE.Vector2(1, 1)), nf = uniform(new THREE.Vector2(.5, 2600)), dep = pass.getTextureNode('depth'), cur = T.texture(A.texture), ALL = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+  const resolve = old => { const hist = T.texture(old.texture); return Fn(() => {
+    const c0 = cur.sample(uv).rgb.toVar(), lo = c0.toVar(), hi = c0.toVar(), m1 = c0.toVar(), m2 = c0.mul(c0).toVar(), z = dep.sample(uv).r.toVar();
+    for (const [x, y] of ALL) { const q = uv.add(px.mul(vec2(x, y))), k = cur.sample(q).rgb.toVar(); lo.assign(min(lo, k)); hi.assign(max(hi, k)); m1.addAssign(k); m2.addAssign(k.mul(k)); if (x && y) z.assign(min(z, dep.sample(q).r)); }
+    const d = T.perspectiveDepthToViewZ(z, nf.x, nf.y).negate(), v = vec3(uv.x.mul(2).sub(1).mul(ray.x), float(1).sub(uv.y.mul(2)).mul(ray.y), -1).mul(d), p = re.mul(vec4(v, 1)).toVar(), u = vec2(p.x.div(p.w).mul(.5).add(.5), float(.5).sub(p.y.div(p.w).mul(.5))).toVar();
+    // sharp (Catmull-Rom) reading of the previous picture, otherwise it gets softer with every turn
+    const s = u.div(hpx), b = floor(s.sub(.5)).add(.5).toVar(), f = s.sub(b).toVar(), w0 = f.mul(f.mul(f.mul(-.5).add(1)).sub(.5)), w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1), w2 = f.mul(f.mul(f.mul(-1.5).add(2)).add(.5)), w3 = f.mul(f).mul(f.mul(.5).sub(.5)), w12 = w1.add(w2).toVar();
+    const a = b.sub(1).mul(hpx).toVar(), c = b.add(w2.div(w12)).mul(hpx).toVar(), e = b.add(2).mul(hpx).toVar(), W0 = w0.toVar(), W3 = w3.toVar(), h = hist.sample(c).rgb.mul(w12.x.mul(w12.y)).toVar(), sum = w12.x.mul(w12.y).toVar();
+    for (const [q, w] of [[vec2(c.x, a.y), w12.x.mul(W0.y)], [vec2(a.x, c.y), W0.x.mul(w12.y)], [vec2(e.x, c.y), W3.x.mul(w12.y)], [vec2(c.x, e.y), w12.x.mul(W3.y)]]) { h.addAssign(hist.sample(q).rgb.mul(w)); sum.addAssign(w); }
+    h.assign(max(h.div(sum), 0)); const mean = m1.div(9), sd = sqrt(max(m2.div(9).sub(mean.mul(mean)), 0)).mul(gam), hc = T.clamp(h, mix(mean.sub(sd), max(lo, mean.sub(sd)), box), mix(mean.add(sd), min(hi, mean.add(sd)), box));   // a colour that is nowhere around is old: something else was here
+    const out1 = u.x.lessThan(0).or(u.y.lessThan(0)).or(u.x.greaterThan(1)).or(u.y.greaterThan(1)).or(p.w.lessThanEqual(0));
+    return vec4(mix(mix(hc, h, loose), c0, select(out1, 1, mixK)), 1); })(); };
+  const PI = pipe(out()), PR = HI.map(resolve).map(pipe), PO = HI.map(t => pipe(T.renderOutput(T.texture(t.texture).sample(uv)))), VP = new THREE.Matrix4(), M = new THREE.Matrix4(), hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }; let n = 0, k = 0, seen = false;
+  // still = how many pictures the camera has not moved: then the pictures are simply averaged
+  const render = (w, h, still) => { n = n % 16 + 1; const jx = hal(n, 2) - .5, jy = hal(n, 3) - .5, old = HI[k], now = HI[1 - k]; cam.clearViewOffset(); cam.updateMatrixWorld(); M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); re.value.multiplyMatrices(VP, cam.matrixWorld); VP.copy(M);
+    ray.value.set(Math.tan(cam.fov * Math.PI / 360) * cam.aspect, Math.tan(cam.fov * Math.PI / 360)); nf.value.set(cam.near, cam.far); px.value.set(1 / w, 1 / h); hpx.value.set(1 / old.width, 1 / old.height); A.setSize(w, h); now.setSize(w, h); mixK.value = seen ? Math.max(1 / 32, still > 8 ? 1 / (still - 2) : still ? Math.max(tune.mix, .15) : tune.mix) : 1; loose.value = still > 8 ? 1 : 0;
+    cam.setViewOffset(w, h, jx, jy, w, h); R.setRenderTarget(A); PI.render(); cam.clearViewOffset(); R.setRenderTarget(now); PR[k].render(); R.setRenderTarget(null); PO[1 - k].render(); k = 1 - k; seen = true; };
+  return { px, on, pass, tune, render, reset: () => { seen = false; } };
 };
 // heaps of flat discs far away (view.js clouds), one draw
 export const clouds = () => {
