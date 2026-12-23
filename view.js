@@ -168,22 +168,23 @@ void main() { vec4 a = g4(v); vec2 o = px * floor(max(1.0, k * mix(1.1, 0.7, smo
 }` });
 // Smoothing over time, the same as in the city (city_mat.js): every picture is moved by a part of a pixel and mixed into the previous one, shifted to the new camera.
 const VS = 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', TAA = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VS,
-  uniforms: { c: { value: null }, d: { value: null }, h: { value: null }, px: { value: new THREE.Vector2() }, hp: { value: new THREE.Vector2() }, ray: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2() }, re: { value: new THREE.Matrix4() }, k: { value: 1 }, loose: { value: 0 } },
-  fragmentShader: `uniform sampler2D c, d, h; uniform vec2 px, hp, ray, nf; uniform mat4 re; uniform float k, loose; varying vec2 v;
+  uniforms: { c: { value: null }, d: { value: null }, h: { value: null }, px: { value: new THREE.Vector2() }, hp: { value: new THREE.Vector2() }, ray: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2() }, re: { value: new THREE.Matrix4() }, k: { value: 1 }, loose: { value: 0 }, cy: { value: new THREE.Vector4() }, wet: { value: -1e6 } },
+  fragmentShader: `uniform sampler2D c, d, h; uniform vec2 px, hp, ray, nf; uniform mat4 re; uniform float k, loose, wet; uniform vec4 cy; varying vec2 v;
 void main() { vec3 c0 = texture2D(c, v).rgb, lo = c0, hi = c0, m1 = c0, m2 = c0 * c0; float z = texture2D(d, v).r;
   for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { if (x == 0 && y == 0) continue; vec2 q = v + px * vec2(x, y); vec3 t = texture2D(c, q).rgb; lo = min(lo, t); hi = max(hi, t); m1 += t; m2 += t * t; z = min(z, texture2D(d, q).r); }
   float D = nf.x * nf.y / (nf.y - z * (nf.y - nf.x)); vec4 p = re * vec4(vec3((v * 2.0 - 1.0) * ray, -1.0) * D, 1.0); vec2 u = p.xy / p.w * 0.5 + 0.5;
   vec2 s = u / hp, b = floor(s - 0.5) + 0.5, f = s - b, w0 = f * (f * (-0.5 * f + 1.0) - 0.5), w1 = f * f * (1.5 * f - 2.5) + 1.0, w2 = f * (f * (-1.5 * f + 2.0) + 0.5), w3 = f * f * (0.5 * f - 0.5), w = w1 + w2, A = (b - 1.0) * hp, C = (b + w2 / w) * hp, E = (b + 2.0) * hp;
   vec3 o = texture2D(h, C).rgb * w.x * w.y + texture2D(h, vec2(C.x, A.y)).rgb * w.x * w0.y + texture2D(h, vec2(A.x, C.y)).rgb * w0.x * w.y + texture2D(h, vec2(E.x, C.y)).rgb * w3.x * w.y + texture2D(h, vec2(C.x, E.y)).rgb * w.x * w3.y;
   o = max(o / (w.x * w.y + w.x * w0.y + w0.x * w.y + w3.x * w.y + w.x * w3.y), 0.0); vec3 m = m1 / 9.0, sd = sqrt(max(m2 / 9.0 - m * m, 0.0)) * 1.5; vec3 oc = clamp(o, max(lo, m - sd), min(hi, m + sd));
-  bool out1 = p.w <= 0.0 || u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0; gl_FragColor = vec4(mix(mix(oc, o, loose), c0, out1 ? 1.0 : k), 1.0); }` });
+  float dry = step(wet, dot(cy, vec4(vec3((v * 2.0 - 1.0) * ray, -1.0) * D, 1.0)));
+  bool out1 = p.w <= 0.0 || u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0; gl_FragColor = vec4(mix(mix(oc, o, loose * dry), c0, out1 ? 1.0 : max(k, (1.0 - dry) * 0.22)), 1.0); }` });
 const OUT = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { c: { value: null } }, vertexShader: VS, fragmentShader: 'uniform sampler2D c; varying vec2 v; void main() { gl_FragColor = vec4(texture2D(c, v).rgb, 1.0);\n#include <encodings_fragment>\n}' });
 const half = o => new THREE.WebGLRenderTarget(1, 1, Object.assign({ type: THREE.HalfFloatType, depthBuffer: false }, o)), hal = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 let cRT, nRT, aRT, HI, hk = 0, hn = 0, seen = false, DPR = 1; const VP = new THREE.Matrix4(), VN = new THREE.Matrix4(); S.still = 0; const qs = new THREE.Scene(), qc = new THREE.Camera(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), INK); quad.frustumCulled = false; qs.add(quad); const full = (m, t) => { quad.material = m; R.setRenderTarget(t); R.render(qs, qc); };
 S.init = async (canvas, o = {}) => {
   R = S.R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.NoToneMapping;
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.shadowMap.autoUpdate = false;
-  scene = S.scene = new THREE.Scene(); cam = S.cam = new THREE.PerspectiveCamera(50, 1, 0.3, 2600); S.center = new V3(24.5, 3, -25); S.phone = !!o.phone;
+  scene = S.scene = new THREE.Scene(); cam = S.cam = new THREE.PerspectiveCamera(50, 1, 0.3, 2600); S.center = new V3(24.5, 3, -25); S.phone = !!o.phone; S.move = !!o.move;
   const [pal, st] = await Promise.all(['palette.json', 'style.json'].map(f => fetch2(D0 + f).then(r => r.json()))); MT = S.MT = BgMat(pal); style = S.style = Object.assign(st, { key: 'viktoriansky', has: new Set(st.parts) }); ST.viktoriansky = style;
   const p = (o.pitch || -40) * Math.PI / 180, y = (o.yaw == null ? -42 : o.yaw) * Math.PI / 180; SUN.set(-Math.cos(p) * Math.cos(y), -Math.sin(p), -Math.cos(p) * Math.sin(y));
   sun = S.light = new THREE.DirectionalLight(new THREE.Color(.845, .74, .43), 1); sun.castShadow = true; sun.shadow.mapSize.set(o.shadow || 4096, o.shadow || 4096); sun.shadow.bias = -0.0003; sun.shadow.radius = 1.5; hemi = new THREE.HemisphereLight(new THREE.Color(.155, .26, .57), new THREE.Color(.17, .26, .49), 1); scene.add(sun, sun.target, hemi);
@@ -195,13 +196,14 @@ S.size = (w, h, dpr = 1) => { R.setPixelRatio(dpr); R.setSize(w, h, false); cam.
   cRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(W, H, THREE.UnsignedIntType) }); nRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   if (!aRT) { aRT = half(); HI = [half(), half()]; } aRT.setSize(W, H); DPR = dpr; INK.uniforms.c.value = cRT.texture; INK.uniforms.n.value = nRT.texture; INK.uniforms.px.value.set(1 / W, 1 / H); INK.uniforms.k.value = dpr; S.dirty = true; };
 S.pump = () => {};
+S.sea = dt => { S.seaT = ((S.seaT || 0) + dt) % (64 * 29 / 1.7); S.land[2].material.uniforms.tm.value = S.seaT; };   // the sea moves (not on phones, app.js)
 S.render = () => {
   if (S.over) {                                                          // Streets: only the outlines, on top of the city page (street.js)
     if (S.follow) S.follow(); cam.updateMatrixWorld(); const ks = scene.children, o = S.ex && S.ex.ov; scene.children = o ? [o] : []; R.setRenderTarget(null); R.setClearColor(0, 0); R.clear(); R.render(scene, cam); scene.children = ks; return; }
   cam.updateMatrixWorld(); S.dome.position.copy(cam.position);
   const W = cRT.width, H = cRT.height, old = HI[hk], now = HI[1 - hk], U = TAA.uniforms, st = S.still, tn = Math.tan(cam.fov * Math.PI / 360); hn = hn % 16 + 1; if (now.width !== W || now.height !== H) now.setSize(W, H);
   VN.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); U.re.value.multiplyMatrices(VP, cam.matrixWorld); VP.copy(VN); U.ray.value.set(tn * cam.aspect, tn); U.nf.value.set(cam.near, cam.far); U.px.value.set(1 / W, 1 / H); U.hp.value.set(1 / old.width, 1 / old.height);
-  U.c.value = aRT.texture; U.d.value = cRT.depthTexture; U.h.value = old.texture; U.k.value = seen ? Math.max(1 / 32, st > 8 ? 1 / (st - 3) : st ? .15 : .1) : 1; U.loose.value = st > 8 ? 1 : 0; INK.uniforms.on.value = S.ink ? 1 : 0; cam.setViewOffset(W, H, hal(hn, 2) - .5, hal(hn, 3) - .5, W, H);
+  U.c.value = aRT.texture; U.d.value = cRT.depthTexture; U.h.value = old.texture; U.k.value = seen ? Math.max(1 / 32, st > 8 ? 1 / (st - 3) : st ? .15 : .1) : 1; U.loose.value = st > 8 ? 1 : 0; { const e = cam.matrixWorld.elements; U.cy.value.set(e[1], e[5], e[9], e[13]); U.wet.value = S.move && S.isl ? .4 - S.isl.H : -1e6; } INK.uniforms.on.value = S.ink ? 1 : 0; cam.setViewOffset(W, H, hal(hn, 2) - .5, hal(hn, 3) - .5, W, H);
   R.setRenderTarget(cRT); R.render(scene, cam); const hid = [], soft = []; scene.traverse(x => { if (x.userData.soft) soft.push([x, x.material]); if (x.visible && (x.userData.noInk || x.userData.noAO || x.userData.soft)) { x.visible = false; hid.push(x); } });
   scene.overrideMaterial = NM; R.setRenderTarget(nRT); R.setClearColor(0, 0); R.clear(); R.render(scene, cam); scene.overrideMaterial = null;
   if (soft.length) { const ks = scene.children; scene.children = soft.map(x => x[0]); soft.forEach(x => { x[0].visible = true; x[0].material = MT.leafNone; }); R.autoClear = false; R.render(scene, cam); R.autoClear = true; soft.forEach(x => { x[0].material = x[1]; }); scene.children = ks; }

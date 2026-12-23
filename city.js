@@ -25,7 +25,9 @@ const main = async () => {
   const FOG = { c: uniform(scene.fog.color), a: uniform(260), b: uniform(1500) }, RANGE = num('grass', TOUCH ? 18 : 42), CH = 8, range = uniform(RANGE), gnd = S.gnd = new THREE.Mesh(new THREE.BufferGeometry(), groundMaterial(FOG)); gnd.receiveShadow = true;
   // the island (island.js) fits the roads and houses with a free edge; built again only when its size changes
   const HAZE = new THREE.Color(0x8cc4e8), CIR = uniformArray([...Array(8)].map(() => new THREE.Vector3(1e6, 1e6, 0)), 'vec3'), rock = new THREE.Mesh(gnd.geometry, rockMaterial(uniform(HAZE))), sea = new THREE.Mesh(gnd.geometry, seaMaterial(CIR, [SUN.x, SUN.y, SUN.z])); for (const x of [gnd, rock, sea]) { x.frustumCulled = false; x.visible = false; scene.add(x); }
-  let IS = null, isKey = ''; const island = (x0, x1, z0, z1) => { const o = Island.fit(x0, x1, z0, z1, 24, { m: 24, amp: 22, H: 24, k: 1.25, isles: 8, seed: 11, sun: [SUN.x, SUN.y, SUN.z] }), k = JSON.stringify(o); if (k === isKey) return; isKey = k; IS = S.isl = Island.make(o); [[gnd, IS.top], [rock, IS.rock], [sea, IS.sea]].forEach(([x, g]) => { if (x.visible) x.geometry.dispose(); x.geometry = g; x.visible = true; }); IS.circles.forEach((c, i) => CIR.array[i].set(...c)); sea.material.per.value = IS.per;
+  // the sea moves on computers only (a phone would have to draw all the time); 1160 s = one round of the waves
+  const MOVE = S.move = !!num('sea', TOUCH || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1); let seaT = 0;
+  let IS = null, isKey = ''; const island = (x0, x1, z0, z1) => { const o = Island.fit(x0, x1, z0, z1, 24, { m: 24, amp: 22, H: 24, k: 1.25, isles: 8, seed: 11, sun: [SUN.x, SUN.y, SUN.z] }), k = JSON.stringify(o); if (k === isKey) return; isKey = k; IS = S.isl = Island.make(o); [[gnd, IS.top], [rock, IS.rock], [sea, IS.sea]].forEach(([x, g]) => { if (x.visible) x.geometry.dispose(); x.geometry = g; x.visible = true; }); IS.circles.forEach((c, i) => CIR.array[i].set(...c)); sea.material.per.value = IS.per; ink.wet.value = MOVE ? .4 - IS.H : -1e6;
     // a view along the sunny cliffs, from above the water
     const f0 = Math.atan2(SUN.z, SUN.x) + .85, pt = (t, d) => { const q = IS.shore(o.cx + Math.cos(t), o.cz + Math.sin(t)) + d; return [o.cx + Math.cos(t) * q, o.cz + Math.sin(t) * q]; }, c = pt(f0 + .15, 0), R0 = Math.hypot(c[0] - o.cx, c[1] - o.cz), a = pt(f0 + .15, 52), b = pt(f0 + .15 - 120 / R0, -4); S.coast = [[a[0], 5, a[1]], [b[0], -5, b[1]]]; };
   const pm = plantMaterial(FOG, range), PL = S.PL = Nature.geos().map((g0, i) => { const g = new THREE.InstancedBufferGeometry(), cap = Math.ceil(RANGE * RANGE * [2.6, 2.6, 2.2, .3, .3][i]) + 64; for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); const b = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute('gi', b); g.instanceCount = 0; const x = new THREE.Mesh(g, pm); x.frustumCulled = false; x.receiveShadow = true; x.visible = false; scene.add(x); return { x, g, b, cap, tri: g0.attributes.position.count / 3 }; });
@@ -88,7 +90,7 @@ const main = async () => {
   };
 
   // ---------------------------------------------------------------- pictures are smoothed over time (city_mat.js inkPipeline); resolution follows the speed while the camera moves; standing still = STILL more pictures in full resolution, then nothing is drawn
-  const ink = S.ink = inkPipeline(R, scene, cam, { samples: 1 }), STILL = 40, FINE = num('dpr', Math.min(devicePixelRatio, 2)); let fast = Math.min(FINE, TOUCH ? 1.25 : 1.5), cur = 0, lt = 0, still = 0, slow = 0, good = 0, W = 0, HH = 0; S.spin = 0; ink.on.value = INKON;
+  const ink = S.ink = inkPipeline(R, scene, cam, { samples: 1 }), STILL = 40, FINE = num('dpr', Math.min(devicePixelRatio, 2)); let fast = Math.min(FINE, TOUCH ? 1.25 : 1.5), cur = 0, lt = 0, still = 0, seaL = 0, slow = 0, good = 0, W = 0, HH = 0; S.spin = 0; ink.on.value = INKON;
   const setRes = d => { if (d === cur) return; cur = d; R.setPixelRatio(d); R.setSize(W, HH, false); }, size = () => { if (!innerWidth || !innerHeight) return; W = innerWidth; HH = innerHeight; cur = 0; cam.aspect = W / HH; cam.updateProjectionMatrix(); dirty = true; }; size(); addEventListener('resize', size); ctl.addEventListener('change', () => { dirty = true; });
   const draw = S.draw = (q = 'fast', n = 0) => { const d1 = q === 'fine' ? FINE : fast; if (!W || !GM) return; if (S.hold) R._nodes.nodeFrame.update();   /* measuring: the scene pass runs only once per frame number */ setRes(q === 'fine' ? FINE : fast); CL.position.copy(cam.position); select(); ink.render(canvas.width, canvas.height, n, d1); };
   const info = () => { if (!EMBED) $('info').textContent = `${S.gpu ? 'WebGPU' : 'WebGL'} · ${S.nh} houses · ${(S.stat.tri / 1e6).toFixed(2)} M triangles · ${still >= STILL ? 'full quality' : Math.round(S.fps) + ' fps, scale ' + cur.toFixed(2)}`; };
@@ -148,10 +150,12 @@ const main = async () => {
     S.view(Q.get('view') || 'sky'); say('');
     if (own) { let tm = 0, busy = 0; const upd = async () => { if (busy) { tm = setTimeout(upd, 300); return; } busy = 1; try { await mine(false); } finally { busy = 0; } }; addEventListener('storage', e => { if (/^bg-anime-(street|docs)$/.test(e.key || '')) { clearTimeout(tm); tm = setTimeout(upd, 400); } }); }   // changes made in the other tab show up here
   }
-  R.setAnimationLoop(() => { const t = performance.now(), dt = t - lt; lt = t; if (S.hold || !GM) return; if (S.spin) { cam.position.sub(ctl.target).applyAxisAngle(UP, S.spin * Math.min(dt, 50) / 1000).add(ctl.target); dirty = true; } if (!EMBED) ctl.update();
+  R.setAnimationLoop(() => { const t = performance.now(), dt = t - lt; lt = t; if (S.hold || !GM) return; if (MOVE) { seaT = (seaT + Math.min(dt, 100) / 1000) % (64 * 29 / 1.7); sea.material.time.value = seaT; } if (S.spin) { cam.position.sub(ctl.target).applyAxisAngle(UP, S.spin * Math.min(dt, 50) / 1000).add(ctl.target); dirty = true; } if (!EMBED) ctl.update();
     if (dirty) { dirty = false; if (still === 0 && dt < 200) { S.dt = S.dt ? S.dt * .95 + dt * .05 : dt; S.fps = 1000 / S.dt; // resolution down when frames are late, slowly up again when there is time
         if (dt > 21) { good = 0; if (++slow > 5 && fast > .75) { fast = Math.max(.75, fast * .9); slow = 0; } } else { slow = Math.max(0, slow - 1); if (++good > 150 && fast < Math.min(FINE, 1.5)) { fast = Math.min(FINE, 1.5, fast * 1.06); good = 0; } } } still = 0; draw('fast'); if (S.fps) info(); }
-    else if (still < STILL) { draw('fine', ++still); if (still === STILL) info(); } });
+    else if (still < STILL) { draw('fine', ++still); if (still === STILL) info(); }
+    else if (MOVE && IS && t - seaL > 30 && !(EMBED && frameElement && !frameElement.getClientRects().length)) {   // not under the Build tab, where the city is hidden
+      draw('fine', ++still); seaL = t; } });
   S.ready = true;
 };
 main();
