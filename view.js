@@ -75,16 +75,20 @@ const edges = (L, G) => {
   }
 };
 // items grouped by model; an item may carry a copy matrix (it[4], three frame, street.js) and "#m" in the key = mirrored copy (own mesh, see add)
-const gather = (pv, wild) => {
+const gather = pv => {
   const G = {}, E = [];
   for (const it of pv.items) { const n = it[0].split('/').pop(); if (/OkCiara/.test(n)) E.push(it); else if (!/^(SM_)?Ok(Prach|Mach|Listie)/.test(n)) (G[n] = G[n] || []).push(it); }
   edges(E, G);
-  if (wild && pv.pcs.length) {                                           // dry grass and stones on the empty ground around
-    let s = 11; const r = () => (s = s * 48271 % 2147483647) / 2147483647, P = pv.pcs.map(p => [p[2], p[3], Math.max(p[5], p[6]) / 2 + 420]), cx = P.reduce((a, p) => a + p[0], 0) / P.length, cy = P.reduce((a, p) => a + p[1], 0) / P.length;
-    for (let i = 0; i < wild; i++) { const a = r() * 6.2832, d = 700 + 5200 * Math.pow(r(), 1.2), gx = cx + Math.cos(a) * d, gy = cy + Math.sin(a) * d, n = 1 + Math.floor(r() * 5);
-      for (let j = 0; j < n; j++) { const x = gx + (r() - .5) * 190, y = gy + (r() - .5) * 190, k = r(), m = k < .5 ? 'OkTrava_' + (1 + Math.floor(r() * 3)) : k < .8 ? 'OkSteblo_' + (1 + Math.floor(r() * 2)) : 'OkKamienky_' + (1 + Math.floor(r() * 3)), c = (k < .8 ? 1 + r() * 1.3 : 1 + r() * 2.5); if (P.some(p => Math.abs(p[0] - x) < p[2] && Math.abs(p[1] - y) < p[2])) continue; (G[m] = G[m] || []).push([m, [x, y, 0], r() * 360, { sc: c }]); } }
-  }
   return G;
+};
+// plants of the meadow around the building (nature.js), none where a part of the house touches the ground
+const meadow = G => {
+  const D = .3, T = new Set(), key = (x, z) => Math.floor(x / D) * 65536 + Math.floor(z / D), b = new THREE.Box3(), RA = S.phone ? 26 : 44;
+  for (const n in G) if (n.startsWith('SM_Zn_')) for (const it of G[n]) { const e = mat(it).elements; if (e[13] - (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9])) / 2 > .4) continue; b.expandByPoint(new V3(e[12], 0, e[14]));
+    const [A, B] = [0, 4, 8].map(i => [e[i] / 2, e[i + 2] / 2, Math.abs(e[i + 1])]).sort((p, q) => p[2] - q[2]), n1 = Math.ceil(Math.hypot(A[0], A[1]) / D * 2) + 1, n2 = Math.ceil(Math.hypot(B[0], B[1]) / D * 2) + 1; for (let i = -n1; i <= n1; i++) for (let j = -n2; j <= n2; j++) T.add(key(e[12] + A[0] * i / n1 + B[0] * j / n2, e[14] + A[1] * i / n1 + B[1] * j / n2)); }
+  const c = b.isEmpty() ? new V3() : b.getCenter(new V3()), hx = b.isEmpty() ? 0 : (b.max.x - b.min.x) / 2, hz = b.isEmpty() ? 0 : (b.max.z - b.min.z) / 2, O = Nature.place(Math.floor(c.x - RA), Math.floor(c.z - RA), RA * 2, (x, z) => Math.hypot(Math.max(0, Math.abs(x - c.x) - hx), Math.max(0, Math.abs(z - c.z) - hz)) < RA * .8 && !T.has(key(x, z)), S.phone ? .6 : 1);
+  if (!S.plants) { MT.RANGE.value = S.phone ? 60 : 80; S.plants = Nature.geos().map(g0 => { const g = new THREE.InstancedBufferGeometry(); for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); const x = new THREE.Mesh(g, MT.plants()); x.frustumCulled = false; x.receiveShadow = true; x.userData.noInk = 1; scene.add(x); return x; }); }
+  S.plants.forEach((x, i) => { x.geometry.dispose(); x.geometry.setAttribute('gi', new THREE.InstancedBufferAttribute(new Float32Array(O[i]), 4)); x.geometry.instanceCount = O[i].length / 4; x.visible = O[i].length > 0; });
 };
 const MIR = new THREE.Matrix4().makeScale(-1, 1, 1);
 // scraps of dirt, moss and fallen leaves of the original are left out: flat colours have nothing to show there
@@ -114,7 +118,7 @@ const realize = async (G, wear, lit, opt) => {
     }).catch(e => { miss.push(k); return () => {}; }));
   }
   const done = await Promise.all(J); if (opt.stale && opt.stale()) return false;
-  S.inst.forEach(x => { scene.remove(x); if (x.userData.own) x.geometry.dispose(); x.dispose(); }); S.inst = []; done.forEach(f => f());
+  S.inst.forEach(x => { scene.remove(x); if (x.userData.own) x.geometry.dispose(); x.dispose(); }); S.inst = []; done.forEach(f => f()); if (opt.meadow) { const t = performance.now(); meadow(G); S.tMeadow = performance.now() - t; }
   S.stat = { items, tri, calls, miss }; if (miss.length) console.warn('no model: ' + miss.join(' ')); R.shadowMap.needsUpdate = true; S.dirty = true;
   const b = new THREE.Box3(), e = new THREE.Matrix4(); for (const key in G) if (key.startsWith('SM_Zn_')) for (const q of G[key]) { const p = new V3(q[1][0] / 100, q[1][2] / 100, q[1][1] / 100); if (q[4]) p.applyMatrix4(q[4]); b.expandByPoint(p); }
   if (opt.box) b.union(opt.box); S.box = b; S.shadow(b);
@@ -124,11 +128,11 @@ S.shadow = b => {                                                       // the s
   if (b.isEmpty()) return; const r = Math.max(6, b.getSize(new V3()).length() / 2 + 2.5), c = sun.shadow.camera; b.getCenter(S.center); sun.shadow.normalBias = Math.max(0.012, r / 1000);
   Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 60 + 2 * r }); c.updateProjectionMatrix(); sun.position.copy(S.center).addScaledVector(SUN, 30 + r); sun.target.position.copy(S.center); sun.target.updateMatrixWorld(); R.shadowMap.needsUpdate = true;
 };
-S.build = (out, opt = {}) => { const pv = out.bld.pv; return realize(gather(pv, S.wild), pv.wear, opt.lit == null ? 15 : opt.lit, opt); };
+S.build = (out, opt = {}) => { const pv = out.bld.pv; return realize(gather(pv), pv.wear, opt.lit == null ? 15 : opt.lit, Object.assign({ meadow: 1 }, opt)); };
 // a street (street.js): T = [{pv, mats: [{M: Matrix4 template -> world (three frame), mir}], G (filled here, kept by the caller)}], extra = world items (lamps, trees)
 S.buildStreet = (T, extra, opt = {}) => {
   const G = {}; let wear = null;
-  for (const t of T) { const Gt = t.G || (t.G = gather(t.pv, 0)); if (wear == null) wear = t.pv.wear;
+  for (const t of T) { const Gt = t.G || (t.G = gather(t.pv)); if (wear == null) wear = t.pv.wear;
     for (const c of t.mats) for (const n in Gt) { const k = c.mir ? n + '#m' : n, D = G[k] || (G[k] = []); for (const it of Gt[n]) D.push([it[0], it[1], it[2], it[3], c.M]); } }
   for (const it of extra) { const n = it[0].split('/').pop(); (G[n] = G[n] || []).push(it); }
   return realize(G, wear, opt.lit == null ? 15 : opt.lit, opt);
@@ -137,17 +141,10 @@ S.extra = (k, o) => { const P = S.ex || (S.ex = {}); if (P[k]) { scene.remove(P[
 S.warmNew = async () => 0;
 
 // ---------------------------------------------------------------- sky with cloud shapes, light, ink lines
-const SKYF = `varying vec3 d; void main() { float y = normalize(d).y; vec3 c = mix(vec3(0.72, 0.89, 0.95), vec3(0.42, 0.74, 0.93), smoothstep(0.0, 0.16, y)); c = mix(c, vec3(0.14, 0.50, 0.83), smoothstep(0.12, 0.6, y)); c = mix(c, vec3(0.07, 0.36, 0.70), smoothstep(0.5, 1.0, y)); gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
+const SKYF = `varying vec3 d; void main() { float y = normalize(d).y; vec3 c = mix(vec3(0.56, 0.82, 0.94), vec3(0.34, 0.71, 0.94), smoothstep(0.0, 0.13, y)); c = mix(c, vec3(0.14, 0.56, 0.86), smoothstep(0.10, 0.45, y)); c = mix(c, vec3(0.08, 0.43, 0.76), smoothstep(0.4, 1.0, y)); gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
 #include <encodings_fragment>
 }`;
-const clouds = () => {                                                  // heaps of flat discs far away: blue-grey foot, white top (no picture, ~3000 triangles in one draw)
-  let s = 5; const r = () => (s = s * 48271 % 2147483647) / 2147483647, P = [], K = [], cols = ['b4d3ec', 'd9e9f5', 'fbfaf2'].map(c => new THREE.Color('#' + c).convertSRGBToLinear());
-  for (let i = 0; i < 15; i++) { const a = i / 15 * 6.283 + r() * .25, el = .05 + r() * .16, w = 14 + r() * 16, puffs = []; for (let j = 0; j < 13; j++) { const u = r() * 2 - 1, k = 1 - u * u; puffs.push([u * w, r() * k * w * .42, w * (.12 + .2 * k * r() + .06)]); }
-    cols.forEach((c, l) => puffs.forEach(([x, y, q]) => { const R0 = 182 - l * 1.5, q2 = q * [1, .93, .74][l], x2 = x - l * w * .012, y2 = y + [-.07, 0, .09][l] * w, N = 14, pt = (px, py) => { const b = a + px / R0; return [Math.cos(b) * R0, el * R0 + py, Math.sin(b) * R0]; };
-      for (let j = 0; j < N; j++) { const t = j / N * 6.2832, v = (j + 1) / N * 6.2832; P.push(...pt(x2, y2), ...pt(x2 + Math.cos(t) * q2, y2 + Math.sin(t) * q2), ...pt(x2 + Math.cos(v) * q2, y2 + Math.sin(v) * q2)); for (let e = 0; e < 3; e++) K.push(c.r, c.g, c.b); } })); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false })); m.renderOrder = -1; return m;
-};
+const clouds = () => { const m = new THREE.Mesh(Nature.clouds(182, [SUN.x, SUN.y, SUN.z]), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false })); m.renderOrder = -1; return m; };   // nature.js, the same as in the city
 // ink = the drawn outlines: normals and depth go to a small float target, the last pass darkens the picture where they jump. S.ink = 0 draws straight to the screen (phones)
 const NM = new THREE.ShaderMaterial({ side: THREE.DoubleSide, blending: THREE.NoBlending,
   vertexShader: `varying vec3 n; varying float z; void main() { vec4 p = vec4(position, 1.0); vec3 m = normal;
@@ -182,7 +179,7 @@ let cRT, nRT, aRT, HI, hk = 0, hn = 0, seen = false, DPR = 1; const VP = new THR
 S.init = async (canvas, o = {}) => {
   R = S.R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.NoToneMapping;
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.shadowMap.autoUpdate = false;
-  scene = S.scene = new THREE.Scene(); cam = S.cam = new THREE.PerspectiveCamera(50, 1, 0.2, 400); S.center = new V3(24.5, 3, -25); S.wild = o.wild || 0;
+  scene = S.scene = new THREE.Scene(); cam = S.cam = new THREE.PerspectiveCamera(50, 1, 0.2, 400); S.center = new V3(24.5, 3, -25); S.phone = !!o.phone;
   const [pal, st] = await Promise.all(['palette.json', 'style.json'].map(f => fetch2(D0 + f).then(r => r.json()))); MT = S.MT = BgMat(pal); style = S.style = Object.assign(st, { key: 'viktoriansky', has: new Set(st.parts) }); ST.viktoriansky = style;
   const p = (o.pitch || -40) * Math.PI / 180, y = (o.yaw == null ? -42 : o.yaw) * Math.PI / 180; SUN.set(-Math.cos(p) * Math.cos(y), -Math.sin(p), -Math.cos(p) * Math.sin(y));
   sun = S.light = new THREE.DirectionalLight(new THREE.Color(.845, .74, .43), 1); sun.castShadow = true; sun.shadow.mapSize.set(o.shadow || 4096, o.shadow || 4096); sun.shadow.bias = -0.0003; sun.shadow.radius = 1.5; hemi = new THREE.HemisphereLight(new THREE.Color(.155, .26, .57), new THREE.Color(.17, .26, .49), 1); scene.add(sun, sun.target, hemi);

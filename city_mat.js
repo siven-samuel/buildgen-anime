@@ -85,12 +85,27 @@ export const inkPipeline = (R, scene, cam, o) => {
     cam.setViewOffset(w, h, jx, jy, w, h); R.setRenderTarget(A); PI.render(); cam.clearViewOffset(); R.setRenderTarget(now); PR[k].render(); R.setRenderTarget(null); PO[1 - k].render(); k = 1 - k; seen = true; };
   return { px, on, pass, tune, render, reset: () => { seen = false; } };
 };
-// heaps of flat discs far away (view.js clouds), one draw
-export const clouds = () => {
-  let s = 5; const r = () => (s = s * 48271 % 2147483647) / 2147483647, P = [], K = [], cols = ['b4d3ec', 'd9e9f5', 'fbfaf2'].map(c => new THREE.Color('#' + c));
-  for (let i = 0; i < 15; i++) { const a = i / 15 * 6.283 + r() * .25, el = .05 + r() * .16, w = 14 + r() * 16, puffs = []; for (let j = 0; j < 13; j++) { const u = r() * 2 - 1, k = 1 - u * u; puffs.push([u * w, r() * k * w * .42, w * (.12 + .2 * k * r() + .06)]); }
-    cols.forEach((c, l) => puffs.forEach(([x, y, q]) => { const R0 = 182 - l * 1.5, q2 = q * [1, .93, .74][l], x2 = x - l * w * .012, y2 = y + [-.07, 0, .09][l] * w, N = 14, pt = (px, py) => { const b = a + px / R0; return [Math.cos(b) * R0, el * R0 + py, Math.sin(b) * R0]; };
-      for (let j = 0; j < N; j++) { const t = j / N * 6.2832, v = (j + 1) / N * 6.2832; P.push(...pt(x2, y2), ...pt(x2 + Math.cos(t) * q2, y2 + Math.sin(t) * q2), ...pt(x2 + Math.cos(v) * q2, y2 + Math.sin(v) * q2)); for (let e = 0; e < 3; e++) K.push(c.r, c.g, c.b); } })); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)); g.scale(8, 8, 8);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicNodeMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false })); m.frustumCulled = false; return m; };
-export const skyNode = () => Fn(() => { const y = normalize(T.positionWorldDirection).y, c = mix(vec3(.72, .89, .95), vec3(.42, .74, .93), smoothstep(0, .16, y)).toVar(); c.assign(mix(c, vec3(.14, .50, .83), smoothstep(.12, .6, y))); c.assign(mix(c, vec3(.07, .36, .70), smoothstep(.5, 1, y))); return c.pow(vec3(2.2)); })();
+// clouds of nature.js: painted from the back to the front, no depth, so they stay behind everything
+export const clouds = sun => { const m = new THREE.Mesh(Nature.clouds(1800, sun), new THREE.MeshBasicNodeMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false, depthWrite: false })); m.frustumCulled = false; m.renderOrder = -1; return m; };
+// ---- the meadow: ground and plants. fog = the uniforms of city.js {c, a, b}; the grass takes less haze, it stays green up to the horizon
+const vn = Fn(([p]) => { const i = floor(p).toVar(), f = fract(p).toVar(), u = f.mul(f).mul(f.mul(-2).add(3)); return mix(mix(h21(i), h21(i.add(vec2(1, 0))), u.x), mix(h21(i.add(vec2(0, 1))), h21(i.add(vec2(1, 1))), u.x), u.y); });
+const NC = k => { const c = new THREE.Color('#' + Nature.COL[k]); return vec3(c.r, c.g, c.b); };
+// colour of the meadow at a place: long stripes along the wind with a toothed edge (tips of grass) + shadows of clouds; px = metres per pixel
+const meadow = Fn(([p, px]) => { const a = p.x.mul(Nature.WIND[0]).add(p.y.mul(Nature.WIND[1])), b = p.y.mul(Nature.WIND[0]).sub(p.x.mul(Nature.WIND[1])), near = float(1).sub(smoothstep(.03, .16, px)), k = b.mul(3.1).add(vn(p.mul(.9)).mul(1.3)), tooth = abs(fract(k).sub(.5)).mul(2).mul(h21(vec2(floor(k.sub(.5)), 3)).mul(.6).add(.4)).sub(.4).mul(near);
+  const n = vn(vec2(a.div(30), b.div(11))).mul(.58).add(vn(vec2(a.div(10), b.div(3.6)).add(9)).mul(.28)).add(vn(vec2(a.div(3), b.div(1.2)).add(31)).mul(.14)).add(tooth.mul(.045)).toVar(), s = vn(vec2(a.div(75), b.div(30)).add(77)).mul(.72).add(vn(vec2(a.div(15), b.div(6)).add(5)).mul(.28)).add(tooth.mul(.03)).toVar(), w = max(px.mul(.02), .003);
+  const c = mix(NC('g1'), NC('g2'), smoothstep(w.negate(), w, n.sub(.44))).toVar(); c.assign(mix(c, NC('lime'), smoothstep(w.negate(), w, n.sub(.555)))); c.assign(mix(c, NC('dark'), smoothstep(w.negate(), w, s.sub(.66)).mul(.96))); return mix(c, mix(NC('g2'), NC('lime'), .3), smoothstep(.15, 1.6, px).mul(.72)); });   // calm far away
+// grass has its own light: full sun = its colour, shadow = one blue-green tone (the plain light would make lime grass olive in the shade)
+class GrassLight extends THREE.LightingModel {
+  shade() { return mix(T.diffuseColor.rgb.mul(.3), NC('shade'), .72); }
+  direct({ lightColor, reflectedLight }) { reflectedLight.directDiffuse.addAssign(T.diffuseColor.rgb.sub(this.shade()).mul(smoothstep(.32, .68, lightColor.r.div(.845 * Math.PI)))); }
+  indirect(builder) { builder.context.reflectedLight.indirectDiffuse.addAssign(this.shade()); }
+}
+class GrassToon extends THREE.MeshToonNodeMaterial { setupLightingModel() { return new GrassLight(); } }
+const meadowMat = (m, fog, d) => { m.fog = false; const f = smoothstep(fog.a, fog.b, d); m.outputNode = vec4(mix(T.output.rgb, fog.c, f.mul(f).mul(.3)), 1); return m; };
+export const groundMaterial = fog => { const m = new GrassToon(), W = T.positionWorld, d = T.positionView.z.negate(), q = floor(d.mul(8)).div(8), px = max(fwidth(W.x), fwidth(W.z)); m.colorNode = meadow(W.xz, px); m.mrtNode = T.mrt({ nd: vec4(T.normalView.xy, q, d.sub(q)) }); return meadowMat(m, fog, d); };
+export const plantMaterial = (fog, range) => { const m = new GrassToon(); m.side = THREE.DoubleSide; const g = attribute('gi', 'vec4'), ca = attribute('ca', 'vec2'), cc = varying(attribute('cc', 'vec4'), 'vCC'), p = T.positionGeometry, cp = T.cameraPosition, root = vec3(g.x, -.02, g.y), CV = T.cameraViewMatrix, right = vec3(CV.element(0).element(0), CV.element(1).element(0), CV.element(2).element(0)), up = vec3(CV.element(0).element(1), CV.element(1).element(1), CV.element(2).element(1));
+  const s = g.w.mul(float(1).sub(smoothstep(range.mul(.55), range, distance(root, cp).mul(fract(g.w.mul(37)).mul(.35).add(.82))))), c = T.cos(g.z), n = T.sin(g.z), W = varying(root.add(vec3(p.x.mul(c).sub(p.z.mul(n)), p.y, p.x.mul(n).add(p.z.mul(c))).add(right.mul(ca.x)).add(up.mul(ca.y)).mul(s)), 'vGW'), base = varying(meadow(g.xy, float(.02)), 'vGB');
+  m.positionNode = W; m.normalNode = normalize(CV.mul(vec4(0, 1, 0, 0)).xyz); const t = cc.w, dim = float(1).sub(fract(cc.x.mul(7)).mul(.14)); m.colorNode = select(t.greaterThan(1.5), cc.rgb, mix(mix(base, mix(base, NC('root'), .75).mul(dim), smoothstep(.08, .42, t)), mix(base, NC('tip'), .8), smoothstep(.3, .8, t).mul(smoothstep(.15, .7, cc.x))));
+  // for the outlines a plant is only a part of the ground behind it, so it gets none
+  const d = T.positionView.z.negate(), k = cp.y.add(.02).div(max(cp.y.sub(W.y), .001)), nu = normalize(CV.mul(vec4(0, 1, 0, 0)).xyz), e = select(cp.y.sub(W.y).lessThan(.01), 1400, min(d.mul(k), 1400)), q = floor(e.mul(8)).div(8); m.mrtNode = T.mrt({ nd: vec4(nu.xy, q, e.sub(q)) }); return meadowMat(m, fog, d); };
+export const skyNode = () => Fn(() => { const y = normalize(T.positionWorldDirection).y, c = mix(vec3(.56, .82, .94), vec3(.34, .71, .94), smoothstep(0, .13, y)).toVar(); c.assign(mix(c, vec3(.14, .56, .86), smoothstep(.10, .45, y))); c.assign(mix(c, vec3(.08, .43, .76), smoothstep(.4, 1, y))); return c.pow(vec3(2.2)); })();

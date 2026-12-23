@@ -63,7 +63,24 @@ const glass = bb => toon({ color: 0xffffff }, function glass(sh) {
     diffuseColor.rgb = mix(gA, mix(gB, gL, vL), up); }`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vL * 0.1;');
 });
 const lamp = () => new THREE.MeshBasicMaterial({ color: C.lamp }), glow = c => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).convertSRGBToLinear() });
+// ---- the meadow of nature.js: the same colours and patches as in the city (city_mat.js meadow / GrassLight / plantMaterial), written in GLSL
+const MEAD = () => { const N = Nature.COL, v = k => { const c = lin(N[k]); return `vec3(${c.toArray().map(x => x.toFixed(4))})`; }, w = `vec2(${Nature.WIND.map(x => x.toFixed(3))})`; return `
+float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y); }
+vec3 meadow(vec2 p, float px) { float a = dot(p, ${w}), b = p.y * ${w}.x - p.x * ${w}.y, near = 1.0 - smoothstep(0.03, 0.16, px), k = b * 3.1 + vn(p * 0.9) * 1.3, tooth = (abs(fract(k) - 0.5) * 2.0 * (h21(vec2(floor(k - 0.5), 3.0)) * 0.6 + 0.4) - 0.4) * near;
+  float n = vn(vec2(a / 30.0, b / 11.0)) * 0.58 + vn(vec2(a / 10.0, b / 3.6) + 9.0) * 0.28 + vn(vec2(a / 3.0, b / 1.2) + 31.0) * 0.14 + tooth * 0.045, s = vn(vec2(a / 75.0, b / 30.0) + 77.0) * 0.72 + vn(vec2(a / 15.0, b / 6.0) + 5.0) * 0.28 + tooth * 0.03, w = max(px * 0.02, 0.003);
+  vec3 c = mix(${v('g1')}, ${v('g2')}, smoothstep(-w, w, n - 0.44)); c = mix(c, ${v('lime')}, smoothstep(-w, w, n - 0.555)); c = mix(c, ${v('dark')}, smoothstep(-w, w, s - 0.66) * 0.96); return mix(c, mix(${v('g2')}, ${v('lime')}, 0.3), smoothstep(0.15, 1.6, px) * 0.72); }`; };
+const grassy = (sh, vs, begin, fs, col) => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + vs).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);').replace('#include <begin_vertex>', begin);
+  sh.fragmentShader = sh.fragmentShader.replace(STEP, 'vec3 getGradientIrradiance(vec3 n, vec3 l) { return vec3(1.0); }').replace('#include <common>', '#include <common>' + fs).replace('#include <color_fragment>', col)
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  { vec3 k = mix(diffuseColor.rgb * 0.3, vec3(${lin(Nature.COL.shade).toArray().map(x => x.toFixed(4))}), 0.72); float a = smoothstep(0.32, 0.68, reflectedLight.directDiffuse.r / max(diffuseColor.r * 0.845, 0.0001)); reflectedLight.directDiffuse = (diffuseColor.rgb - k) * a; reflectedLight.indirectDiffuse = k; }`); };
+const ground = () => one.gr || (one.gr = toon({ color: 0xffffff }, function ground(sh) { grassy(sh, '\nvarying vec2 vGr;', '#include <begin_vertex>\nvGr = (modelMatrix * vec4(position, 1.0)).xz;', '\nvarying vec2 vGr;' + MEAD(), 'diffuseColor.rgb = meadow(vGr, max(fwidth(vGr.x), fwidth(vGr.y)));'); }));
+const RANGE = { value: 45 }, plants = () => one.pl || (one.pl = toon({ color: 0xffffff, side: THREE.DoubleSide }, function plants(sh) { sh.uniforms.range = RANGE; const v = k => `vec3(${lin(Nature.COL[k]).toArray().map(x => x.toFixed(4))})`;
+  grassy(sh, '\nattribute vec4 gi, cc; attribute vec2 ca; uniform float range; varying vec4 vC; varying vec3 vB;' + MEAD(), `vec3 root = vec3(gi.x, -0.02, gi.y); float gs = gi.w * (1.0 - smoothstep(range * 0.55, range, distance(root, cameraPosition) * (fract(gi.w * 37.0) * 0.35 + 0.82))), gc = cos(gi.z), gn = sin(gi.z);
+  vec3 transformed = root + (vec3(position.x * gc - position.z * gn, position.y, position.x * gn + position.z * gc) + vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * ca.x + vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]) * ca.y) * gs; vC = cc; vB = meadow(gi.xy, 0.02);`,
+    '\nvarying vec4 vC; varying vec3 vB;', `{ float t = vC.w; diffuseColor.rgb = t > 1.5 ? vC.rgb : mix(mix(vB, mix(vB, ${v('root')}, 0.75) * (1.0 - fract(vC.x * 7.0) * 0.14), smoothstep(0.08, 0.42, t)), mix(vB, ${v('tip')}, 0.8), smoothstep(0.3, 0.8, t) * smoothstep(0.15, 0.7, vC.x)); }`); }));
 const ROAD = { T_Cesta: 'road', T_Chodnik: 'paving', T_Obrubnik: 'kerb' };
 return { C, leafDepth, leafNone, solid, white, boxCol, boxMat, drawn, tint, glass, lamp, glow, plain, shapeGeo: g => BgShape(g), plant: () => plain('leaf', { side: THREE.DoubleSide }), leaves: () => one.lv || (one.lv = toon({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide }, function leaf(sh) { bun(sh); })),
-  road: async t => plain(ROAD[t] || 'road'), ground: () => plain('grass'), paint: () => one.pt || (one.pt = toon({ color: C.cream, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })) };
+  road: async t => plain(ROAD[t] || 'road'), ground, plants, RANGE, paint: () => one.pt || (one.pt = toon({ color: C.cream, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })) };
 };
