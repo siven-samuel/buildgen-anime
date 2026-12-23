@@ -81,12 +81,16 @@ const gather = pv => {
   edges(E, G);
   return G;
 };
+// the island under the building (island.js); its size goes in steps, so it stays the same while the building is edited
+const island = b => {
+  const e = b.isEmpty() ? [-6, 6, -6, 6] : [b.min.x, b.max.x, b.min.z, b.max.z], o = Island.fit(...e, 12, { m: 13, amp: 10, H: 16, k: .8, isles: 7, seed: 23, sun: [SUN.x, SUN.y, SUN.z] }), k = JSON.stringify(o); if (k === S.islKey) return; S.islKey = k; const I = S.isl = Island.make(o);
+  [I.top, I.rock, I.sea].forEach((g, i) => { const x = S.land[i]; if (x.visible) x.geometry.dispose(); x.geometry = g; x.visible = true; }); const U = S.land[2].material.uniforms; U.per.value = I.per * 1.8; I.circles.forEach((c, i) => U.isl.value[i].set(...c)); };
 // plants of the meadow around the building (nature.js), none where a part of the house touches the ground
 const meadow = G => {
   const D = .3, T = new Set(), key = (x, z) => Math.floor(x / D) * 65536 + Math.floor(z / D), b = new THREE.Box3(), RA = S.phone ? 26 : 44;
   for (const n in G) if (n.startsWith('SM_Zn_')) for (const it of G[n]) { const e = mat(it).elements; if (e[13] - (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9])) / 2 > .4) continue; b.expandByPoint(new V3(e[12], 0, e[14]));
     const [A, B] = [0, 4, 8].map(i => [e[i] / 2, e[i + 2] / 2, Math.abs(e[i + 1])]).sort((p, q) => p[2] - q[2]), n1 = Math.ceil(Math.hypot(A[0], A[1]) / D * 2) + 1, n2 = Math.ceil(Math.hypot(B[0], B[1]) / D * 2) + 1; for (let i = -n1; i <= n1; i++) for (let j = -n2; j <= n2; j++) T.add(key(e[12] + A[0] * i / n1 + B[0] * j / n2, e[14] + A[1] * i / n1 + B[1] * j / n2)); }
-  const c = b.isEmpty() ? new V3() : b.getCenter(new V3()), hx = b.isEmpty() ? 0 : (b.max.x - b.min.x) / 2, hz = b.isEmpty() ? 0 : (b.max.z - b.min.z) / 2, O = Nature.place(Math.floor(c.x - RA), Math.floor(c.z - RA), RA * 2, (x, z) => Math.hypot(Math.max(0, Math.abs(x - c.x) - hx), Math.max(0, Math.abs(z - c.z) - hz)) < RA * .8 && !T.has(key(x, z)), S.phone ? .6 : 1);
+  island(b); const c = b.isEmpty() ? new V3() : b.getCenter(new V3()), hx = b.isEmpty() ? 0 : (b.max.x - b.min.x) / 2, hz = b.isEmpty() ? 0 : (b.max.z - b.min.z) / 2, O = Nature.place(Math.floor(c.x - RA), Math.floor(c.z - RA), RA * 2, (x, z) => S.isl.inside(x, z) && Math.hypot(Math.max(0, Math.abs(x - c.x) - hx), Math.max(0, Math.abs(z - c.z) - hz)) < RA * .8 && !T.has(key(x, z)), S.phone ? .6 : 1);
   if (!S.plants) { MT.RANGE.value = S.phone ? 60 : 80; S.plants = Nature.geos().map(g0 => { const g = new THREE.InstancedBufferGeometry(); for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); const x = new THREE.Mesh(g, MT.plants()); x.frustumCulled = false; x.receiveShadow = true; x.userData.noInk = 1; scene.add(x); return x; }); }
   S.plants.forEach((x, i) => { x.geometry.dispose(); x.geometry.setAttribute('gi', new THREE.InstancedBufferAttribute(new Float32Array(O[i]), 4)); x.geometry.instanceCount = O[i].length / 4; x.visible = O[i].length > 0; });
 };
@@ -141,7 +145,7 @@ S.extra = (k, o) => { const P = S.ex || (S.ex = {}); if (P[k]) { scene.remove(P[
 S.warmNew = async () => 0;
 
 // ---------------------------------------------------------------- sky with cloud shapes, light, ink lines
-const SKYF = `varying vec3 d; void main() { float y = normalize(d).y; vec3 c = mix(vec3(0.56, 0.82, 0.94), vec3(0.34, 0.71, 0.94), smoothstep(0.0, 0.13, y)); c = mix(c, vec3(0.14, 0.56, 0.86), smoothstep(0.10, 0.45, y)); c = mix(c, vec3(0.08, 0.43, 0.76), smoothstep(0.4, 1.0, y)); gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
+const SKYF = `varying vec3 d; void main() { float y = normalize(d).y; vec3 c = mix(vec3(0.56, 0.82, 0.94), vec3(0.34, 0.71, 0.94), smoothstep(0.0, 0.13, y)); c = mix(c, vec3(0.14, 0.56, 0.86), smoothstep(0.10, 0.45, y)); c = mix(c, vec3(0.08, 0.43, 0.76), smoothstep(0.4, 1.0, y)); if (y < 0.0) c = pow(vec3(${new THREE.Color('#' + Island.COL.far).toArray().map(x => x.toFixed(4))}), vec3(1.0)); gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
 #include <encodings_fragment>
 }`;
 const clouds = () => { const m = new THREE.Mesh(Nature.clouds(182, [SUN.x, SUN.y, SUN.z]), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false })); m.renderOrder = -1; return m; };   // nature.js, the same as in the city
@@ -179,13 +183,13 @@ let cRT, nRT, aRT, HI, hk = 0, hn = 0, seen = false, DPR = 1; const VP = new THR
 S.init = async (canvas, o = {}) => {
   R = S.R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.NoToneMapping;
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.shadowMap.autoUpdate = false;
-  scene = S.scene = new THREE.Scene(); cam = S.cam = new THREE.PerspectiveCamera(50, 1, 0.2, 400); S.center = new V3(24.5, 3, -25); S.phone = !!o.phone;
+  scene = S.scene = new THREE.Scene(); cam = S.cam = new THREE.PerspectiveCamera(50, 1, 0.3, 2600); S.center = new V3(24.5, 3, -25); S.phone = !!o.phone;
   const [pal, st] = await Promise.all(['palette.json', 'style.json'].map(f => fetch2(D0 + f).then(r => r.json()))); MT = S.MT = BgMat(pal); style = S.style = Object.assign(st, { key: 'viktoriansky', has: new Set(st.parts) }); ST.viktoriansky = style;
   const p = (o.pitch || -40) * Math.PI / 180, y = (o.yaw == null ? -42 : o.yaw) * Math.PI / 180; SUN.set(-Math.cos(p) * Math.cos(y), -Math.sin(p), -Math.cos(p) * Math.sin(y));
   sun = S.light = new THREE.DirectionalLight(new THREE.Color(.845, .74, .43), 1); sun.castShadow = true; sun.shadow.mapSize.set(o.shadow || 4096, o.shadow || 4096); sun.shadow.bias = -0.0003; sun.shadow.radius = 1.5; hemi = new THREE.HemisphereLight(new THREE.Color(.155, .26, .57), new THREE.Color(.17, .26, .49), 1); scene.add(sun, sun.target, hemi);
   const dome = S.dome = new THREE.Group(), sk = new THREE.Mesh(new THREE.SphereGeometry(200, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: SKYF })); sk.renderOrder = -2;
   dome.add(sk, clouds()); dome.children.forEach(x => { x.frustumCulled = false; }); dome.userData.noInk = 1; scene.add(dome);
-  const gg = new THREE.CircleGeometry(190, 48); gg.rotateX(-Math.PI / 2); const gnd = S.ground = new THREE.Mesh(gg, MT.ground()); gnd.receiveShadow = true; scene.add(gnd); S.shadow(new THREE.Box3(new V3(-10, 0, -10), new V3(10, 10, 10)));
+  const eg = new THREE.BufferGeometry(); S.land = [MT.ground(), MT.rock(), MT.sea([SUN.x, SUN.y, SUN.z])].map((m, i) => { const x = new THREE.Mesh(eg, m); x.frustumCulled = false; x.visible = false; x.receiveShadow = i < 1; scene.add(x); return x; }); S.ground = S.land[0]; S.shadow(new THREE.Box3(new V3(-10, 0, -10), new V3(10, 10, 10)));
 };
 S.size = (w, h, dpr = 1) => { R.setPixelRatio(dpr); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); const W = Math.floor(w * dpr), H = Math.floor(h * dpr); [cRT, nRT].forEach(t => { if (t) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); } });
   cRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(W, H, THREE.UnsignedIntType) }); nRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
@@ -194,7 +198,7 @@ S.pump = () => {};
 S.render = () => {
   if (S.over) {                                                          // Streets: only the outlines, on top of the city page (street.js)
     if (S.follow) S.follow(); cam.updateMatrixWorld(); const ks = scene.children, o = S.ex && S.ex.ov; scene.children = o ? [o] : []; R.setRenderTarget(null); R.setClearColor(0, 0); R.clear(); R.render(scene, cam); scene.children = ks; return; }
-  cam.updateMatrixWorld(); S.dome.position.set(cam.position.x, 0, cam.position.z);
+  cam.updateMatrixWorld(); S.dome.position.copy(cam.position);
   const W = cRT.width, H = cRT.height, old = HI[hk], now = HI[1 - hk], U = TAA.uniforms, st = S.still, tn = Math.tan(cam.fov * Math.PI / 360); hn = hn % 16 + 1; if (now.width !== W || now.height !== H) now.setSize(W, H);
   VN.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); U.re.value.multiplyMatrices(VP, cam.matrixWorld); VP.copy(VN); U.ray.value.set(tn * cam.aspect, tn); U.nf.value.set(cam.near, cam.far); U.px.value.set(1 / W, 1 / H); U.hp.value.set(1 / old.width, 1 / old.height);
   U.c.value = aRT.texture; U.d.value = cRT.depthTexture; U.h.value = old.texture; U.k.value = seen ? Math.max(1 / 32, st > 8 ? 1 / (st - 3) : st ? .15 : .1) : 1; U.loose.value = st > 8 ? 1 : 0; INK.uniforms.on.value = S.ink ? 1 : 0; cam.setViewOffset(W, H, hal(hn, 2) - .5, hal(hn, 3) - .5, W, H);
