@@ -1,0 +1,158 @@
+{
+ "parts": [
+  "OkBurina_1",
+  "OkBurina_2",
+  "OkBurina_3",
+  "OkKamienky_1",
+  "OkKamienky_2",
+  "OkKamienky_3",
+  "OkSteblo_1",
+  "OkSteblo_2",
+  "OkTrava_1",
+  "OkTrava_2",
+  "OkTrava_3",
+  "ZvArkierKamen_1",
+  "ZvArkierKamen_2",
+  "ZvArkier_1",
+  "ZvArkier_2",
+  "ZvDebny_1",
+  "ZvDlazba_1",
+  "ZvDlazba_2",
+  "ZvDlazba_3",
+  "ZvDlazba_4",
+  "ZvDlazba_5",
+  "ZvDlazba_6",
+  "ZvDlazba_7",
+  "ZvDlazba_8",
+  "ZvDlazba_9",
+  "ZvDvereBalk_1",
+  "ZvDvere_1",
+  "ZvDvere_2",
+  "ZvKomin_1",
+  "ZvKomin_2",
+  "ZvKonzola_30",
+  "ZvKonzola_50",
+  "ZvKonzola_80",
+  "ZvLampaUlica_1",
+  "ZvLampaUlica_2",
+  "ZvLampa_1",
+  "ZvLampa_2",
+  "ZvLista_1",
+  "ZvLista_2",
+  "ZvNapis_1",
+  "ZvNapis_2",
+  "ZvNapis_3",
+  "ZvNapis_4",
+  "ZvNapis_5",
+  "ZvNapis_6",
+  "ZvObrubnikRoh_1",
+  "ZvObrubnik_1",
+  "ZvObrubnik_2",
+  "ZvObrubnik_3",
+  "ZvOkenica_L",
+  "ZvOkenica_L_P",
+  "ZvOkenica_M",
+  "ZvOkenica_M_P",
+  "ZvOkenica_S",
+  "ZvOkenica_S_P",
+  "ZvOknoHlav_L",
+  "ZvOknoHlav_M",
+  "ZvOknoSuteren_1",
+  "ZvOkno_L_dos",
+  "ZvOkno_L_teh",
+  "ZvOkno_M_dos",
+  "ZvOkno_M_teh",
+  "ZvOkno_S_dos",
+  "ZvOkno_S_teh",
+  "ZvPub_1",
+  "ZvPub_2",
+  "ZvRimsa_1",
+  "ZvRimsa_2",
+  "ZvStlp_1",
+  "ZvStlp_2",
+  "ZvStromRam_1",
+  "ZvTruhlik_110",
+  "ZvTruhlik_70",
+  "ZvTruhlik_90",
+  "ZvVchod_1",
+  "ZvVchod_2",
+  "ZvVikier_1",
+  "ZvVrchol_1",
+  "ZvVyklad_Dvere_c",
+  "ZvVyklad_Dvere_z",
+  "ZvVyklad_Okno_150_c",
+  "ZvVyklad_Okno_150_z",
+  "ZvVyklad_Okno_200_c",
+  "ZvVyklad_Okno_200_z",
+  "ZvVyklad_Pilaster_c",
+  "ZvVyklad_Pilaster_z",
+  "ZvZabradlieLiat_100",
+  "ZvZabradlieLiat_150",
+  "ZvZabradlieLiat_Schody",
+  "ZvZabradlie_100",
+  "ZvZabradlie_150"
+ ],
+ "box": {
+  "SM_Zn_Viktoriansky_Kamen": {
+   "geo": null
+  },
+  "SM_Zn_Viktoriansky_Tram": {
+   "geo": null
+  },
+  "SM_Zn_Viktoriansky_Omietka": {
+   "geo": null
+  },
+  "SM_Zn_Viktoriansky_Tehla": {
+   "geo": null
+  },
+  "SM_Zn_Viktoriansky_Dosky": {
+   "geo": null
+  },
+  "SM_Zn_Viktoriansky_Strecha": {
+   "geo": null
+  },
+  "SM_Zn_Viktoriansky_Komin": {
+   "geo": null
+  },
+  "SM_Zn_Viktoriansky_Omietka_Troj": {
+   "geo": "tri"
+  },
+  "SM_Zn_Viktoriansky_Omietka_Lich": {
+   "geo": "trap"
+  },
+  "SM_Zn_Viktoriansky_Omietka_Rovn": {
+   "geo": "flat"
+  },
+  "SM_Zn_Viktoriansky_Omietka_Lico": {
+   "geo": "face"
+  },
+  "SM_Zn_Viktoriansky_Podklad": {
+   "geo": null
+  },
+  "SM_Zn_Viktoriansky_Tehla_Troj": {
+   "geo": "tri"
+  },
+  "SM_Zn_Viktoriansky_Dosky_Troj": {
+   "geo": "tri"
+  },
+  "SM_Zn_Viktoriansky_Cesta": {
+   "geo": null
+  }
+ },
+ "verges": {
+  "graph": "/Game/BuildGen/Zona/Viktoriansky/Okraje/PCG_Okraje",
+  "wall": {
+   "dust": 0.5,
+   "grass": 0.5,
+   "weeds": 0.4,
+   "leaves": 0.4
+  },
+  "road": {
+   "dust": 0.7,
+   "grass": 0.7,
+   "leaves": 1.2,
+   "pebbles": 0.3
+  }
+ },
+ "id": 21
+}

@@ -1,0 +1,131 @@
+// city.js - big city: hundreds of houses, near ones from the full models, farther ones from simpler copies (city_geo.js).
+//   city.html            the visitor's own street (buildings + roads of the Streets tab, saved in the browser), or the sample city when there is none
+//   city.html?sample=1   the sample city: ?n=300 houses
+//   city.html?embed=1    the picture under the Streets tab: street.js gives the street (setStreet) and the camera (follow)
+// More: ?gl=1 WebGL2 instead of WebGPU  ?near= ?mid= ?far= distances in metres  ?ink=0 no outlines  ?dpr=1  ?view=sky|roof|street
+import * as THREE from 'three';
+import { OrbitControls } from './lib/r188/OrbitControls.js';
+import { makeKit } from './city_geo.js';
+import { cityMaterial, inkPipeline, skyNode, clouds } from './city_mat.js';
+const Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) ? +Q.get(k) : d, $ = id => document.getElementById(id), say = t => { const e = $('load'); e.hidden = !t; e.textContent = t || ''; };
+const TOUCH = matchMedia('(pointer: coarse)').matches, INKON = num('ink', 1), EMBED = !!num('embed', 0), CELL = 24, ROADW = 9, NEAR = 9, NEARF = 24, LV = ['mid', 'far', 'dot'], V3 = THREE.Vector3, UP = new V3(0, 1, 0);
+const S = window.City = { err: [], stat: {}, lod: { near: num('near', TOUCH ? 12 : 18), mid: num('mid', 75), far: num('far', 230) }, ready: false, views: {} }; addEventListener('error', e => S.err.push(e.message)); addEventListener('unhandledrejection', e => { S.err.push(String(e.reason && e.reason.stack || e.reason)); say('Error: ' + e.reason); });
+const WALLS = ['a9cc93', 'f1e3c2', 'e8c98a', 'a7c9dd', 'e9b3a0', 'f6f1e4', 'c9bfe0', 'd9d2a0', '9cc7b4', 'e3a77f'].map(c => new THREE.Color('#' + c));
+if (EMBED) document.body.classList.add('embed');
+
+const main = async () => {
+  const canvas = $('c'), R = S.R = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: !!num('gl', 0), powerPreference: 'high-performance' }); await R.init(); S.gpu = !!R.backend.isWebGPUBackend;
+  R.toneMapping = THREE.NoToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
+  const scene = S.scene = new THREE.Scene(), cam = S.cam = new THREE.PerspectiveCamera(50, 1, .5, 2600), ctl = S.ctl = new OrbitControls(cam, canvas); ctl.maxPolarAngle = 1.54; ctl.minDistance = 3; ctl.maxDistance = 900; ctl.zoomToCursor = true; ctl.enabled = !EMBED;
+  const SUN = new V3(-Math.cos(-.698) * Math.cos(-.733), Math.sin(.698), -Math.cos(-.698) * Math.sin(-.733)), sun = new THREE.DirectionalLight(0xfff1da, .66 * Math.PI), hemi = new THREE.HemisphereLight(0xb9ccf5, 0xd3c6b4, .47 * Math.PI), SR = 130; scene.add(sun, sun.target, hemi);
+  sun.castShadow = true; sun.shadow.mapSize.setScalar(TOUCH ? 2048 : 4096); Object.assign(sun.shadow.camera, { left: -SR, right: SR, top: SR, bottom: -SR, near: 1, far: 420 }); sun.shadow.camera.layers.set(1); sun.shadow.bias = -.0004; sun.shadow.normalBias = .06; sun.shadow.autoUpdate = false;
+  const CL = clouds(); scene.add(CL); scene.backgroundNode = skyNode(); scene.fog = new THREE.Fog(0xb8e3f2, 260, 1500);
+  say('Loading the generator…'); const kit = await makeKit(BgShape, 'data/'), mat = S.mat = cityMaterial(kit.C); let core = null; const convert = d => (core || (core = Bg.load('data/core.json'))).then(() => Bg.convert(d));
+
+  // ---------------------------------------------------------------- meshes: instance buffer = 16 floats (three rows of a matrix, colour of the house, seed)
+  const mesh = (B, cap, layer) => { const g0 = B.G || (B.G = B.geo()), g = new THREE.InstancedBufferGeometry(); g.index = g0.index; for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); const ib = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16); ib.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < 4; i++) g.setAttribute('i' + i, new THREE.InterleavedBufferAttribute(ib, 4, i * 4)); g.instanceCount = 0;
+    const x = new THREE.Mesh(g, mat); x.frustumCulled = false; x.receiveShadow = true; x.visible = false; x.matrixAutoUpdate = false; if (layer) { x.layers.set(1); x.castShadow = true; x.receiveShadow = false; } scene.add(x); return { x, g, ib, cap, tri: g.index.count / 3 }; };
+  const drop = M => { scene.remove(M.x); M.g.dispose(); }, fill = (M, n) => { if (!M.tri) n = 0; if (!n && !M.g.instanceCount) return; M.g.instanceCount = n; M.x.visible = n > 0; M.ib.needsUpdate = true; };
+  const put16 = (a, o, e, c, w) => { a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = c.r; a[o + 13] = c.g; a[o + 14] = c.b; a[o + 15] = w; }, setH = (M, j, h) => put16(M.ib.array, j * 16, h.M.elements, h.tint, h.seed);
+  // the world: H = houses and street furniture {k: type key, M, tint, seed}, TY = {key: type (city_geo build) + its meshes}, PM = near parts, GM = roads
+  let H = S.H = [], GM = null; const TY = S.TY = new Map(), PM = S.PM = {}; let nearKey = '', shX = 1e9, dirty = true;
+  const setWorld = (types, houses, ground) => {                          // types: Map key -> house of city_geo
+    const cnt = {}; for (const h of houses) cnt[h.k] = (cnt[h.k] || 0) + 1;
+    for (const [k, t] of TY) if (!cnt[k] || types.get(k) !== t.src) { for (const q in t.m) drop(t.m[q]); TY.delete(k); }
+    const need = {}; for (const k in cnt) { let t = TY.get(k); const src = types.get(k); if (t && t.cap < cnt[k]) { for (const q in t.m) drop(t.m[q]); t = null; } if (!t) { const cap = Math.ceil(cnt[k] * 1.5); TY.set(k, t = { src, cap, m: { boxes: mesh(src.X.boxes, cap), mid: mesh(src.X.mid, cap), far: mesh(src.X.far, cap), dot: mesh(src.X.dot, cap), cast: mesh(src.X.cast, cap, 1) } }); }
+      for (const p in src.near) { const n = src.near[p].L.length * (src.furn ? NEARF : NEAR), q = need[p] || (need[p] = { B: src.near[p].B, a: 0, b: 0 }); if (src.furn) q.b = Math.max(q.b, n); else q.a = Math.max(q.a, n); } }
+    for (const p in PM) if (!need[p] || PM[p].cap < need[p].a + need[p].b) { drop(PM[p]); delete PM[p]; } for (const p in need) if (!PM[p]) PM[p] = mesh(need[p].B, need[p].a + need[p].b);
+    for (const h of houses) { const t = types.get(h.k), b = t.box; h.t = TY.get(h.k); h.furn = !!t.furn; h.sc = new V3().setFromMatrixColumn(h.M, 1).length(); h.c = new V3(b.x, (b.y + b.h) / 2, b.z).applyMatrix4(h.M); h.r = (Math.hypot(b.hx, b.hz, (b.h - b.y) / 2) + (h.furn ? 0 : 4)) * h.sc; const e = h.M.elements; h.ax = e[0] / h.sc; h.az = e[2] / h.sc; h.hx = b.hx * h.sc; h.hz = b.hz * h.sc; h.hy = (b.h - b.y) / 2 * h.sc; h.id = ++S.ids; }
+    if (GM) { drop(GM); GM.g.dispose(); } GM = mesh(ground, 1); put16(GM.ib.array, 0, new THREE.Matrix4().elements, WALLS[0], 0); fill(GM, 1);
+    { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const h of houses) { x0 = Math.min(x0, h.c.x); x1 = Math.max(x1, h.c.x); z0 = Math.min(z0, h.c.z); z1 = Math.max(z1, h.c.z); } const q = houses.length ? Math.hypot(x1 - x0, z1 - z0) : 0; scene.fog.near = Math.max(260, q * .55); scene.fog.far = Math.min(2500, Math.max(1500, q * 2.6)); }
+    H = S.H = houses; S.nh = houses.filter(h => !h.furn).length; nearKey = '-'; shX = 1e9; dirty = true; still = 0;
+  }; S.ids = 0;
+
+  // ---------------------------------------------------------------- which copy every house gets; near parts only when the set changes
+  const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), sp = new THREE.Sphere(), L = S.lod, mm = new THREE.Matrix4(), dir = new V3();
+  const select = () => {
+    if (!GM) return; cam.updateMatrixWorld(); pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(pv, R.coordinateSystem); const p = cam.position, near = []; let tri = GM.tri, nh = 0, nf = 0; const cn = S.cnt = { near: 0, mid: 0, far: 0, dot: 0 };
+    for (const t of TY.values()) t.n = { boxes: 0, mid: 0, far: 0, dot: 0 };
+    for (const h of H) { const x = p.x - h.c.x, z = p.z - h.c.z, dx = Math.max(0, Math.abs(x * h.ax + z * h.az) - h.hx), dz = Math.max(0, Math.abs(z * h.ax - x * h.az) - h.hz), dy = Math.max(0, Math.abs(p.y - h.c.y) - h.hy); h.d = Math.hypot(dx, dy, dz); h.vis = fr.intersectsSphere(sp.set(h.c, h.r)); }
+    H.sort((a, b) => a.d - b.d);
+    for (const h of H) { // 10 % slack, so a house on the border does not flicker between two copies
+      const f = q => h.lv === q ? 1.1 : 1, lv = h.d < L.near * f('near') && (h.furn ? nf < NEARF : nh < NEAR) ? 'near' : h.d < L.mid * f('mid') ? 'mid' : h.d < L.far * f('far') ? 'far' : 'dot'; h.lv = lv; if (lv === 'near') { near.push(h); if (h.furn) nf++; else nh++; } if (!h.vis) continue; if (!h.furn) cn[lv]++; const t = h.t, c = t.n, M = t.m; tri += t.src.tri[lv];
+      if (lv === 'near' || lv === 'mid') setH(M.boxes, c.boxes++, h); if (lv !== 'near') setH(M[lv], c[lv]++, h); }
+    for (const t of TY.values()) for (const k in t.n) fill(t.m[k], t.n[k]);
+    const nk = near.map(h => h.id).sort().join(); if (nk !== nearKey) { nearKey = nk; const q = {}; for (const k in PM) q[k] = 0;
+      for (const h of near) for (const k in h.t.src.near) { const M = PM[k]; for (const [m, hs] of h.t.src.near[k].L) put16(M.ib.array, q[k]++ * 16, mm.multiplyMatrices(h.M, m).elements, h.tint, (hs + h.seed) % 1); } for (const k in PM) fill(PM[k], q[k]); }
+    // the shadow map follows the camera in steps and is drawn only then
+    cam.getWorldDirection(dir); const ah = Math.min(80, 20 + p.y), fx = p.x + dir.x * ah, fz = p.z + dir.z * ah;
+    if (shX > 1e8 || Math.hypot(fx - shX, fz - S.shZ) > 24) { shX = fx; S.shZ = fz; for (const t of TY.values()) t.c = 0; for (const h of H) if (Math.hypot(h.c.x - fx, h.c.z - fz) < SR + h.r + 10) setH(h.t.m.cast, h.t.c++, h); for (const t of TY.values()) fill(t.m.cast, t.c); sun.target.position.set(fx, 0, fz); sun.position.copy(sun.target.position).addScaledVector(SUN, 210); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); sun.shadow.needsUpdate = true; }
+    S.stat.tri = Math.round(tri);
+  };
+
+  // ---------------------------------------------------------------- two qualities: "fast" while the picture moves (FXAA, resolution follows the speed), "fine" = one frame with 4 samples when it stands still, then nothing is drawn
+  const ink = S.ink = INKON ? { fast: inkPipeline(R, scene, cam, { samples: 1, fxaa: 1 }), fine: inkPipeline(R, scene, cam, { samples: 4 }) } : null, FINE = num('dpr', Math.min(devicePixelRatio, 2)); let fast = Math.min(FINE, TOUCH ? 1.25 : 1.5), cur = 0, lt = 0, still = 0, slow = 0, good = 0, W = 0, HH = 0; S.spin = 0;
+  const setRes = d => { if (d === cur) return; cur = d; R.setPixelRatio(d); R.setSize(W, HH, false); if (ink) for (const k in ink) ink[k].px.value.set(1 / (W * d), 1 / (HH * d)); }, size = () => { if (!innerWidth || !innerHeight) return; W = innerWidth; HH = innerHeight; cur = 0; cam.aspect = W / HH; cam.updateProjectionMatrix(); dirty = true; }; size(); addEventListener('resize', size); ctl.addEventListener('change', () => { dirty = true; });
+  const draw = S.draw = (q = Q.get('q') || 'fast') => { if (!W || !GM) return; setRes(q === 'fine' ? FINE : fast); CL.position.set(cam.position.x, 0, cam.position.z); select(); if (ink) ink[q].P.render(); else R.render(scene, cam); };
+  const info = () => { if (!EMBED) $('info').textContent = `${S.gpu ? 'WebGPU' : 'WebGL'} · ${S.nh} houses · ${(S.stat.tri / 1e6).toFixed(2)} M triangles · ${still ? 'full quality' : Math.round(S.fps) + ' fps, scale ' + cur.toFixed(2)}`; };
+  // time of whole frames incl. the graphics card (it waits for the card after every frame, so it is not capped by the screen)
+  S.measure = async (n = 30) => { S.hold = 1; const done = () => S.gpu ? R.backend.device.queue.onSubmittedWorkDone() : new Promise(r => { const g = R.backend.gl, f = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0), c = new MessageChannel(); g.flush(); c.port1.onmessage = () => { const x = g.clientWaitSync(f, 0, 0); if (x === g.ALREADY_SIGNALED || x === g.CONDITION_SATISFIED) { g.deleteSync(f); r(); } else c.port2.postMessage(0); }; c.port2.postMessage(0); }); draw(); await done(); let cpu = 0; const t0 = performance.now(); for (let i = 0; i < n; i++) { const a = performance.now(); draw(); cpu += performance.now() - a; await done(); } const ms = (performance.now() - t0) / n; S.hold = 0; return { ms: +ms.toFixed(1), cpu: +(cpu / n).toFixed(1), tri: S.stat.tri, cnt: S.cnt }; };
+  S.view = k => { const v = S.views[k]; if (!v) return; cam.position.set(...v[0]); ctl.target.set(...v[1]); ctl.update(); dirty = true; };
+  S.follow = (p, t, fov, inkOn) => { cam.position.set(...p); cam.up.set(0, 1, 0); cam.lookAt(...t); if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } if (ink) for (const k in ink) ink[k].on.value = inkOn ? 1 : 0; dirty = true; };
+  const quadXZ = (B, x0, x1, z0, z1, y, c) => kit.quad(B, [new V3(x0, y, z0), new V3(x1, y, z0), new V3(x1, y, z1), new V3(x0, y, z1)], UP, kit.enc(kit.C[c])), grass = B => quadXZ(B, -2600, 2600, -2600, 2600, -.02, 'grass');
+
+  // ---------------------------------------------------------------- a street: templates + copies + roads of street_geo.js
+  const BT = new Map(), FT = new Map();                                 // built types: 'id|version|mirrored' -> houses, furniture model -> type
+  const furn = async n => { if (!FT.has(n)) { const [t] = await kit.build({ items: [['/x/' + n, [0, 0, 0], 0, {}]], pcs: [] }); t.furn = 1; t.box = { x: 0, z: 0, y: 0, hx: 1, hz: 1, h: /Strom_1/.test(n) ? 10 : /Strom_/.test(n) ? 12.8 : /Lampa/.test(n) ? 4 : 1 }; if (/Strom_/.test(n)) t.box.hx = t.box.hz = 4; FT.set(n, t); } return FT.get(n); };
+  const hash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
+  S.setStreet = async (TPL, cp, road) => {
+    const types = new Map(), houses = [], used = new Set(), geo = BgStreetGeo(THREE, { cp: [], rd: [], def: [] }, {});
+    for (const c of cp) { const t = TPL[c.t]; if (!t) continue; const key = t.id + '|' + t.v + '|' + (c.m ? 1 : 0); used.add(key); if (!BT.has(key)) BT.set(key, await kit.build(t.pv, !!c.m));
+      // the mirror of a mirrored copy is in the meshes, so the matrix stays a plain turn (instances keep their winding)
+      const M = geo.F.clone().multiply(geo.cuM(Object.assign({}, c, { m: 0 }))).multiply(geo.FI).multiply(new THREE.Matrix4().makeTranslation(t.org[0] / 100 * (c.m ? 1 : -1), 0, -t.org[1] / 100));
+      BT.get(key).forEach((q, i) => { const k = key + '|' + i; types.set(k, q); houses.push({ k, M, tint: c.col ? WALLS[(c.col - 1 + i * 3) % 10] : WALLS[0], seed: hash(c.x + i, c.y) }); }); }
+    for (const k of BT.keys()) if (!used.has(k)) BT.delete(k);
+    for (const [n0, p, yaw, e] of road.items) { const n = n0.split('/').pop(), t = await furn(n), s = e.sc || 1; types.set('f|' + n, t); houses.push({ k: 'f|' + n, M: new THREE.Matrix4().makeRotationY(-yaw * Math.PI / 180).scale(new V3(s, s, s)).setPosition(p[0] / 100, p[2] / 100, p[1] / 100), tint: WALLS[0], seed: 0 }); }
+    const B = new kit.Buf(), CO = { T_Cesta: 'road', T_Chodnik: 'paving', T_Obrubnik: 'kerb', paint: 'cream' }; grass(B);
+    for (const k in road.groups) { const { g, t } = road.groups[k], c = kit.enc(kit.C[CO[t]]), n = g.p.length / 3; B.need(n, n); for (let i = 0; i < n; i++) { B.v(g.p[i * 3], g.p[i * 3 + 1], g.p[i * 3 + 2], g.n[i * 3], g.n[i * 3 + 1], g.n[i * 3 + 2], c); if (i % 3 === 2) B.tri(i - 2 + B.n - 1 - i, i - 1 + B.n - 1 - i, B.n - 1); } }
+    setWorld(types, houses, B); return S.nh;
+  };
+  const mine = async first => {                                          // the saved street of the visitor; null = nothing there
+    let ST, D; try { ST = JSON.parse(localStorage.getItem('bg-anime-street')); D = JSON.parse(localStorage.getItem('bg-anime-docs')); } catch (e) {} if (!ST || !ST.cp || !(ST.cp.length || (ST.rd || []).length)) return null; if (!D) D = await fetch('samples.json').then(r => r.json());
+    const TPL = {}, G = BgStreetGeo(THREE, ST, TPL), ids = [...new Set(ST.cp.map(c => c.t))].map(id => [id, G.docOf(D, id)]).filter(x => x[1] && (x[1].pieces || []).length);
+    for (const [i, [id, d]] of ids.entries()) { if (first) say(`Building ${d.name || 'house'} (${i + 1} of ${ids.length})…`); const s = JSON.stringify(d); let c = S.cache.get(id); if (!c || c.s !== s) { c = { s, v: (c ? c.v : 0) + 1, o: await convert(d) }; S.cache.set(id, c); } const t = G.tplOf(id, c.v, c.o, d); if (t) TPL[id] = t; }
+    if (ST.auto) G.autoRoads(); await S.setStreet(TPL, ST.cp, G.roads());
+    if (first) { const b = new THREE.Box3(); for (const h of H) b.expandByPoint(h.c); for (const r of ST.rd) for (const q of r.p) b.expandByPoint(new V3(q[0] / 100, 0, q[1] / 100)); const c = b.getCenter(new V3()), r = Math.min(330, Math.max(30, b.getSize(new V3()).length() * .55));
+      S.views = { sky: [[c.x - r * .8, r * .62, c.z + r * .6], [c.x, 4, c.z]], roof: [[c.x - r * .35, 20, c.z + r * .3], [c.x + 10, 5, c.z - 5]] }; S.views.street = eye(ST.rd) || S.views.roof; }
+    return true;
+  }; S.cache = new Map();
+  // eye level on a road: a free place with the most houses ahead (a road may run through a building)
+  const eye = rd => { let best = null, bs = 0; const free = (x, z) => H.every(h => { if (h.furn) return true; const a = x - h.c.x, b = z - h.c.z; return Math.max(Math.abs(a * h.ax + b * h.az) - h.hx, Math.abs(b * h.ax - a * h.az) - h.hz) > 3; });
+    for (const r of rd) for (let i = 0; i + 1 < r.p.length; i++) { const a = r.p[i].map(v => v / 100), e = r.p[i + 1].map(v => v / 100), l = Math.hypot(e[0] - a[0], e[1] - a[1]); if (l < 8) continue; const d = [(e[0] - a[0]) / l, (e[1] - a[1]) / l];
+      for (let t = 2; t < l; t += Math.max(4, l / 25)) for (const s of [1, -1]) { const x = a[0] + d[0] * t, z = a[1] + d[1] * t; let run = 0; while (run < 40 && free(x + d[0] * s * run, z + d[1] * s * run)) run += 4; if (run < 12) continue;
+        let n = run / 10; for (const h of H) if (!h.furn) { const u = ((h.c.x - x) * d[0] + (h.c.z - z) * d[1]) * s, w = Math.abs((h.c.z - z) * d[0] - (h.c.x - x) * d[1]); if (u > 6 && u < 90 && w < u * .8) n += 1; } if (n > bs) { bs = n; best = [[x, 2.2, z], [x + d[0] * s * 40, 5, z + d[1] * s * 40]]; } } } return best; };
+
+  // ---------------------------------------------------------------- sample city: rows of houses, a road behind every second row and every fifth house
+  const SHAPES = [[10, 8, 7.4], [9, 8.5, 13.8], [12, 8, 10.6], [9, 9, 10.6, [5, 6, 7.4]], [13, 9, 13.8], [8, 8, 10.6], [11, 8, 7.4, [5, 5, 4.2]], [10, 9, 17]];   // [length, width, height, extra part]
+  const sample = async () => {
+    const N = num('n', TOUCH ? 150 : 300), d0 = (await fetch('samples.json').then(r => r.json())).anime_terrace, docOf = ([l, w, h, e], i) => { const p = (id, x, y, l, w, h) => ({ id, t: 'box', x, y, z: 0, l, w, h, top: 'grey', rail: false }), P = [p('cty' + i + 'a', 0, 0, l, w, h)]; if (e) P.push(p('cty' + i + 'b', l, 1, e[0], e[1], e[2])); return Object.assign({}, d0, { name: 'City house ' + i, count: P.length, pieces: P }); };
+    const TP = [], types = new Map(), houses = []; for (let i = 0; i < SHAPES.length; i++) { say(`Building house type ${i + 1} of ${SHAPES.length}…`); const L = await kit.build((await convert(docOf(SHAPES[i], i))).bld.pv); L.forEach((q, j) => types.set('s' + i + '|' + j, q)); const x0 = Math.min(...L.map(q => q.box.x - q.box.hx)), x1 = Math.max(...L.map(q => q.box.x + q.box.hx)), z0 = Math.min(...L.map(q => q.box.z - q.box.hz)), z1 = Math.max(...L.map(q => q.box.z + q.box.hz)); TP.push({ n: L.length, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2 }); }
+    let s = 20261223, last = -1; const rnd = () => (s = s * 48271 % 2147483647) / 2147483647, cols = Math.ceil(Math.sqrt(N)), rows = Math.ceil(N / cols), pos = i => i * CELL + Math.floor(i / 2) * ROADW, posX = i => i * CELL + Math.floor(i / 5) * ROADW, W = posX(cols - 1), D = pos(rows - 1);
+    for (let i = 0; i < N; i++) { let t; do t = Math.floor(rnd() * TP.length); while (t === last); last = t; const c = i % cols, r = Math.floor(i / cols), tp = TP[t], M = new THREE.Matrix4().makeRotationY(rnd() < .5 ? 0 : Math.PI).setPosition(posX(c) - W / 2, 0, pos(r) - D / 2).multiply(new THREE.Matrix4().makeTranslation(-tp.cx, 0, -tp.cz)), tint = WALLS[Math.floor(rnd() * WALLS.length)], seed = rnd(); for (let j = 0; j < tp.n; j++) houses.push({ k: 's' + t + '|' + j, M, tint, seed }); }
+    const B = new kit.Buf(), ex = W / 2 + 40, ez = D / 2 + 40, rx = [], rz = [], rw = 3.2; grass(B); for (let i = 5; i < cols; i += 5) rx.push((posX(i) + posX(i - 1)) / 2 - W / 2); for (let i = 2; i < rows; i += 2) rz.push((pos(i) + pos(i - 1)) / 2 - D / 2);
+    for (const x of rx) quadXZ(B, x - rw - 1.6, x + rw + 1.6, -ez, ez, 0, 'paving'); for (const z of rz) quadXZ(B, -ex, ex, z - rw - 1.6, z + rw + 1.6, .004, 'paving'); for (const x of rx) quadXZ(B, x - rw, x + rw, -ez, ez, .012, 'road'); for (const z of rz) quadXZ(B, -ex, ex, z - rw, z + rw, .016, 'road');
+    setWorld(types, houses, B); S.nh = N; const x0 = rx[Math.floor(rx.length / 2)] || 0, z0 = rz[Math.floor(rz.length / 2)] || 0; S.views = { sky: [[x0 - 150, 95, z0 + 190], [x0, 0, z0]], street: [[x0 - 60, 2.2, z0], [x0 + 40, 5, z0]], roof: [[x0 - 42, 22, z0 + 30], [x0 + 20, 3, z0 - 10]] };
+  };
+
+  if (EMBED) say('');
+  else {
+    const own = !num('sample', 0) && !Q.has('b') && await mine(true); if (!own) await sample();
+    $('src').textContent = own ? 'Sample city' : 'My street'; $('src').href = own ? 'city.html?sample=1' : 'city.html'; if (!own && !num('sample', 0)) $('src').hidden = true;
+    S.view(Q.get('view') || 'sky'); say('');
+    if (own) { let tm = 0, busy = 0; const upd = async () => { if (busy) { tm = setTimeout(upd, 300); return; } busy = 1; try { await mine(false); } finally { busy = 0; } }; addEventListener('storage', e => { if (/^bg-anime-(street|docs)$/.test(e.key || '')) { clearTimeout(tm); tm = setTimeout(upd, 400); } }); }   // changes made in the other tab show up here
+    draw('fine'); draw('fast');
+  }
+  R.setAnimationLoop(() => { const t = performance.now(), dt = t - lt; lt = t; if (S.hold || !GM) return; if (S.spin) { cam.position.sub(ctl.target).applyAxisAngle(UP, S.spin * Math.min(dt, 50) / 1000).add(ctl.target); dirty = true; } if (!EMBED) ctl.update();
+    if (dirty) { dirty = false; if (still === 0 && dt < 200) { S.dt = S.dt ? S.dt * .95 + dt * .05 : dt; S.fps = 1000 / S.dt; // resolution down when frames are late, slowly up again when there is time
+        if (dt > 21) { good = 0; if (++slow > 5 && fast > .75) { fast = Math.max(.75, fast * .9); slow = 0; } } else { slow = Math.max(0, slow - 1); if (++good > 150 && fast < Math.min(FINE, 1.5)) { fast = Math.min(FINE, 1.5, fast * 1.06); good = 0; } } } still = 0; draw('fast'); if (S.fps) info(); }
+    else if (++still === 12) { draw('fine'); info(); } });
+  S.ready = true;
+};
+main();

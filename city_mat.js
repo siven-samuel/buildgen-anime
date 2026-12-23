@@ -1,0 +1,67 @@
+// city_mat.js - the one material of the city (TSL, runs on WebGPU and on the WebGL2 fallback) and the ink pass. Same look as view_mat.js / view.js.
+import * as THREE from 'three';
+import * as T from 'three/tsl';
+import { fxaa } from './lib/r188/FXAANode.js';
+const { Fn, If, attribute, vec2, vec3, vec4, float, varying, fract, floor, mix, step, smoothstep, max, min, abs, dot, normalize, sqrt, fwidth, select, uniform, distance } = T;
+// light in three flat steps instead of a gradient
+class Steps extends THREE.LightingModel {
+  direct({ lightDirection, lightColor, reflectedLight }) {
+    const d = dot(T.normalView, lightDirection).toVar(), w = max(fwidth(d), .004), k = mix(mix(.30, .78, smoothstep(w.negate(), w, d)), 1, smoothstep(float(.42).sub(w), float(.42).add(w), d));
+    reflectedLight.directDiffuse.addAssign(lightColor.mul(k).mul(T.BRDF_Lambert({ diffuseColor: T.diffuseColor.rgb })));
+  }
+  indirect(builder) { const { irradiance, reflectedLight } = builder.context; reflectedLight.indirectDiffuse.addAssign(irradiance.mul(T.BRDF_Lambert({ diffuseColor: T.diffuseColor.rgb }))); }
+}
+class Toon extends THREE.MeshToonNodeMaterial { setupLightingModel() { return new Steps(); } }
+const h21 = Fn(([p]) => { const q = fract(vec3(p.x, p.y, p.x).mul(vec3(.1031, .1030, .0973))).toVar(); q.addAssign(dot(q, q.yzx.add(33.33))); return fract(q.x.add(q.y).mul(q.z)); });
+const ln = (d, w, f) => float(1).sub(smoothstep(w.sub(f.mul(.5)), w.add(f.mul(.5)).add(.0001), d));
+// instance = three rows of a matrix + (tint, seed); the same layout for houses and for single parts
+export const cityMaterial = C => {
+  const m = new Toon(), r0 = attribute('i0', 'vec4'), r1 = attribute('i1', 'vec4'), r2 = attribute('i2', 'vec4'), ii = attribute('i3', 'vec4'), p4 = vec4(T.positionGeometry, 1), wp = vec3(dot(r0, p4), dot(r1, p4), dot(r2, p4));
+  const c0 = vec3(r0.x, r1.x, r2.x), c1 = vec3(r0.y, r1.y, r2.y), c2 = vec3(r0.z, r1.z, r2.z), ng = attribute('normal', 'vec4').xyz, wn = normalize(c0.mul(ng.x.div(dot(c0, c0))).add(c1.mul(ng.y.div(dot(c1, c1)))).add(c2.mul(ng.z.div(dot(c2, c2)))));
+  m.positionNode = wp;  const W = varying(wp, 'vW'), NW = varying(wn, 'vNW'), col = varying(attribute('col', 'vec4'), 'vCol'), inst = varying(ii, 'vInst'); m.normalNode = normalize(T.cameraViewMatrix.mul(vec4(NW, 0)).xyz);
+  const kind = floor(col.w.mul(255).add(.5)), lit = uniform(.6), cu = k => vec3(C[k].r, C[k].g, C[k].b);
+  const full = Fn(() => {
+    const base = col.rgb.mul(col.rgb).toVar(), n = normalize(NW), t = normalize(vec3(n.z.negate(), .0001, n.x)), u = dot(W, t), v = W.y, tint = select(col.x.add(col.y).add(col.z).greaterThan(0), base, inst.rgb.mul(select(kind.greaterThan(7.5), .85, select(kind.greaterThan(2.5), .8, 1)))).toVar(), glow = float(0).toVar();
+    // cell size of the drawing by kind; the pixel size must be taken outside the branches
+    const z = select(kind.lessThan(1.5), vec2(.24, .085), select(kind.lessThan(2.5), vec2(2.6, .17), select(kind.lessThan(3.5), vec2(.19, .17), vec2(.30, 1)))).toVar(), uv = vec2(u, v).toVar(), fw = max(fwidth(uv), vec2(.0001)).toVar(), P = uv.div(z).toVar(), px = max(fw.x, fw.y).toVar();
+    const side = abs(n.y).lessThan(.5), row = floor(P.y).toVar(), tone = k => select(k.lessThan(.16), .88, select(k.greaterThan(.86), 1.09, 1));
+    If(kind.greaterThan(15.5), () => {                                    // roof slates
+        If(n.y.greaterThan(.2), () => { const sd = kind.sub(16).div(239), x = P.x.add(sd.mul(61)), c = floor(x), f = x.sub(c).mul(z.x), near = float(1).sub(smoothstep(.05, .14, fw.x)); base.mulAssign(mix(float(1), tone(h21(vec2(c, kind).add(7))), near)); base.mulAssign(float(1).sub(ln(min(f, z.x.sub(f)), float(.006), fw.x).mul(near).mul(.28))); }); })
+      .ElseIf(kind.greaterThan(7.5), () => { base.assign(tint); })
+      .ElseIf(kind.greaterThan(6.5), () => {})
+      .ElseIf(kind.greaterThan(5.5), () => { glow.assign(1); })
+      .ElseIf(kind.greaterThan(4.5), () => {                              // painted window
+        const on = step(fract(col.x.add(inst.w)), lit), s = fract(u.mul(.9).add(v).div(1.5)), k = step(.30, s).mul(step(s, .47)).add(step(.53, s).mul(step(s, .58)));
+        base.assign(mix(mix(cu('glass'), cu('glass_hi'), k.mul(.8)), mix(cu('glass_lit'), vec3(1, .95, .75), k.mul(.6)), on)); glow.assign(on.mul(.35)); })
+      .ElseIf(kind.greaterThan(2.5), () => {                              // round shingles
+        base.assign(tint); If(side, () => { const o = row.mod(2).mul(.5).toVar(), c = vec2(floor(P.x.add(o)), row).toVar(), f = P.add(vec2(o, 0)).sub(c).mul(z).toVar(), r = z.x.mul(.5), a = f.x.sub(r), e = r.sub(sqrt(max(0, r.mul(r).sub(a.mul(a))))).mul(.8).toVar(), l = float(0).toVar();
+          If(f.y.lessThan(e), () => { l.assign(ln(e.sub(f.y), float(.013), px)); row.subAssign(1); o.assign(row.mod(2).mul(.5)); c.assign(vec2(floor(P.x.add(o)), row)); }).Else(() => { l.assign(ln(min(f.x, z.x.sub(f.x)), float(.003), px)); });
+          const near = float(1).sub(smoothstep(.05, .14, px)); base.mulAssign(mix(float(1), tone(h21(c.add(7))), near)); base.mulAssign(float(1).sub(l.mul(near).mul(.28))); }); })
+      .ElseIf(kind.greaterThan(1.5), () => {                              // boards
+        base.assign(tint); If(side, () => { const x = P.x.add(h21(vec2(row, 3)).mul(7)), c = floor(x), f = vec2(x.sub(c), P.y.sub(row)).mul(z), l = max(ln(min(f.x, z.x.sub(f.x)), float(.004), px), ln(f.y, float(.016), px)), near = float(1).sub(smoothstep(.05, .15, px)); base.mulAssign(mix(float(1), tone(h21(vec2(c, row).add(7))), near)); base.mulAssign(float(1).sub(l.mul(near).mul(.28))); }); })
+      .ElseIf(kind.greaterThan(.5), () => {                               // bricks
+        If(side, () => { const x = P.x.add(row.mod(2).mul(.5)), c = floor(x), f = vec2(x.sub(c), P.y.sub(row)).mul(z), l = max(ln(min(f.x, z.x.sub(f.x)), float(.005), px), ln(min(f.y, z.y.sub(f.y)), float(.005), px)), near = float(1).sub(smoothstep(.028, .08, px)), b0 = base.toVar(); base.mulAssign(mix(float(1), tone(h21(vec2(c, row).add(7))), near)); base.assign(mix(base, mix(b0, vec3(.80, .66, .50), .42), l.mul(near))); }); });
+    return vec4(base, glow); });
+  const F = full().toVar(); m.colorNode = F.rgb; m.emissiveNode = F.rgb.mul(F.w); m.fog = true;
+  // second output for the ink: view normal and distance; leaves are written empty, so they get only their own outer line
+  const d = T.positionView.z.negate(), q = floor(d.mul(8)).div(8), nv = T.normalView;
+  m.mrtNode = T.mrt({ nd: select(kind.greaterThan(6.5).and(kind.lessThan(7.5)), vec4(0), vec4(nv.xy, q, d.sub(q))) });
+  m.userData.lit = lit; return m;
+};
+export const inkPipeline = (R, scene, cam, o) => {
+  const pass = T.pass(scene, cam, { samples: o.samples }), px = uniform(new THREE.Vector2(1, 1)), on = uniform(1); pass.setMRT(T.mrt({ output: T.output, nd: vec4(0) }));
+  const c = pass.getTextureNode('output'), nd = pass.getTextureNode('nd'), uv = T.uv();
+  const g4 = Fn(([u]) => { const t = nd.sample(u).toVar(), d = t.z.add(t.w); return select(d.lessThan(.05), vec4(0, 0, 1, 1 / 1500), vec4(t.xy, sqrt(max(0, float(1).sub(dot(t.xy, t.xy)))), float(1).div(max(d, .05)))); });
+  const pr = Fn(([a, l, r]) => { const m = max(a.w, max(l.w, r.w)), dist = float(1).div(m), e = smoothstep(.006, .018, abs(l.w.add(r.w).sub(a.w.mul(2))).div(m)).mul(smoothstep(320, 80, dist).mul(.9)), g = max(float(1).sub(dot(a.xyz, l.xyz)), float(1).sub(dot(a.xyz, r.xyz))); return max(e, smoothstep(.25, .65, g).mul(.75).mul(smoothstep(60, 16, dist))); });
+  const out = Fn(() => { const a = g4(uv).toVar(), x = vec2(px.x, 0), y = vec2(0, px.y), e = max(pr(a, g4(uv.sub(x)), g4(uv.add(x))), pr(a, g4(uv.sub(y)), g4(uv.add(y)))), q = c.sample(uv).rgb.toVar(); return vec4(mix(q, q.mul(q).mul(.35).add(vec3(.012, .007, .012)), e.mul(.8).mul(on)), 1); });
+  const P = new THREE.RenderPipeline(R); P.outputNode = o.fxaa ? (P.outputColorTransform = false, fxaa(T.renderOutput(out()))) : out(); return { P, px, on, pass };
+};
+// heaps of flat discs far away (view.js clouds), one draw
+export const clouds = () => {
+  let s = 5; const r = () => (s = s * 48271 % 2147483647) / 2147483647, P = [], K = [], cols = ['b4d3ec', 'd9e9f5', 'fbfaf2'].map(c => new THREE.Color('#' + c));
+  for (let i = 0; i < 15; i++) { const a = i / 15 * 6.283 + r() * .25, el = .05 + r() * .16, w = 14 + r() * 16, puffs = []; for (let j = 0; j < 13; j++) { const u = r() * 2 - 1, k = 1 - u * u; puffs.push([u * w, r() * k * w * .42, w * (.12 + .2 * k * r() + .06)]); }
+    cols.forEach((c, l) => puffs.forEach(([x, y, q]) => { const R0 = 182 - l * 1.5, q2 = q * [1, .93, .74][l], x2 = x - l * w * .012, y2 = y + [-.07, 0, .09][l] * w, N = 14, pt = (px, py) => { const b = a + px / R0; return [Math.cos(b) * R0, el * R0 + py, Math.sin(b) * R0]; };
+      for (let j = 0; j < N; j++) { const t = j / N * 6.2832, v = (j + 1) / N * 6.2832; P.push(...pt(x2, y2), ...pt(x2 + Math.cos(t) * q2, y2 + Math.sin(t) * q2), ...pt(x2 + Math.cos(v) * q2, y2 + Math.sin(v) * q2)); for (let e = 0; e < 3; e++) K.push(c.r, c.g, c.b); } })); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)); g.scale(8, 8, 8);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicNodeMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false })); m.frustumCulled = false; return m; };
+export const skyNode = () => Fn(() => { const y = normalize(T.positionWorldDirection).y, c = mix(vec3(.72, .89, .95), vec3(.42, .74, .93), smoothstep(0, .16, y)).toVar(); c.assign(mix(c, vec3(.14, .50, .83), smoothstep(.12, .6, y))); c.assign(mix(c, vec3(.07, .36, .70), smoothstep(.5, 1, y))); return c.pow(vec3(2.2)); })();
