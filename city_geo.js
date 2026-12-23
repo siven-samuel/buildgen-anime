@@ -2,10 +2,12 @@
 // near  = boxes + the full models of data/m drawn as instances (nothing is simplified up close)
 // mid   = the same boxes + part models of data/l1 / fine rectangles, far = flat rectangles, dot = only large surfaces; cast = what throws the shadow
 import * as THREE from 'three';
-export const K = { plain: 0, brick: 1, boards: 2, shingle: 3, slate: 4, glass: 5, lamp: 6, leaf: 7, tint: 8 };
+export const K = { plain: 0, brick: 1, boards: 2, shingle: 3, slate: 4, glass: 5, lamp: 6, leaf: 7, tint: 8, paving: 9, road: 10, shop: 11 };
 const V3 = THREE.Vector3, BOX = { Kamen: 'stone', Tram: 'cream', Omietka: 'wall', Tehla: 'brick', Dosky: 'boards', Strecha: 'slate', Komin: 'brick', Podklad: 'stone_dark', Cesta: 'road', Zem: 'paving' }, BK = { Tehla: 1, Komin: 1, Dosky: 2, Omietka: 3, Strecha: 4 };
 const FLAT = { SM_Zn_Okno: 'glass', SM_Zn_Doplnok: 'wood', SM_Zn_Rastlina: 'leaf', SM_Zn_Dvere: 'door' };
 export const hash01 = (x, y, z) => { const r = v => Math.sign(v) * Math.round(Math.abs(v)), m = Math.imul; let h = (m(r(x), 73856093) ^ m(r(y), 19349663) ^ m(r(z), 83492791)) >>> 0; h = (h ^ (h >>> 13)) >>> 0; h = m(h, 0x5bd1e995) >>> 0; h = (h ^ (h >>> 15)) >>> 0; return (h & 0xFFFFFF) / 16777216; };
+// a bunch of leaves with a lobed edge, like cut from paper: fan of 7 lobes
+const bunch = (w, r, m = 6) => { const P = [], L = 7 + Math.floor(r() * 3), n = L * m, ph = r() * 6.28, q = [...Array(L)].map(() => .72 + r() * .46), sq = .7 + r() * .22, pt = i => { i %= n; const a = i / n * 6.2832, k = w * (.6 + .42 * Math.sqrt(Math.abs(Math.sin(a * L / 2))) + (m > 5 && i % m === 2 ? .07 : m > 5 && i % m === 4 ? -.05 : 0)) * q[Math.floor(i / m)]; return [Math.cos(a + ph) * k * 1.22, Math.sin(a + ph) * k * sq]; }; for (let i = 0; i < n; i++) P.push([0, 0], pt(i), pt(i + 1)); return P; };   // points right / up; the shader turns the bunch to the camera
 export class Buf {
   constructor() { this.n = 0; this.m = 0; this.P = new Float32Array(3072); this.N = new Int8Array(4096); this.C = new Uint8Array(4096); this.I = new Uint32Array(4096); }
   need(v, i) { const g = (a, n) => { if (a.length >= n) return a; const b = new a.constructor(Math.max(n, a.length * 2)); b.set(a); return b; }; this.P = g(this.P, (this.n + v) * 3); this.N = g(this.N, (this.n + v) * 4); this.C = g(this.C, (this.n + v) * 4); this.I = g(this.I, this.m + i); }
@@ -24,7 +26,7 @@ const fetch2 = (f, n = 3) => fetch(f).catch(e => n ? new Promise(r => setTimeout
 export const makeKit = async (shapeGeo, D0) => {
   const js = f => fetch2(D0 + f).then(r => { if (!r.ok) throw Error('missing ' + f); return r.json(); }), [PAL, style, FAR] = await Promise.all(['palette.json', 'style.json', 'far.json'].map(js)), C = {};
   for (const k in PAL) if (k !== '_') C[k] = new THREE.Color('#' + PAL[k][1]);
-  const kindOf = (name, part) => name === 'sage' || name === 'wall' ? K.tint : /^brick/.test(name) && /^ZvKomin/.test(part) ? K.brick : K.plain;
+  const kindOf = (name, part) => name === 'sage' || name === 'wall' ? K.tint : /^brick/.test(name) && /^ZvKomin/.test(part) ? K.brick : name === 'green' && /^Zv(Vyklad|Vchod|Napis)/.test(part) ? K.shop : K.plain;   // shop: green or red, by the colour of the house
   const hs = k => k[3] === K.tint ? [0, 0, 0, K.tint] : k;               // colour of the house
   const M = {}, parts = new Set(style.parts);
   // a model file -> {P, N, C, I} with the same vertex layout as Buf
@@ -40,17 +42,18 @@ export const makeKit = async (shapeGeo, D0) => {
     const h = n === 1 ? 10 : 12.8, B = new Buf(); let s = n * 911 + 7; const r = () => (s = s * 48271 % 2147483647) / 2147483647, rr = (a, b) => a + (b - a) * r(), sunv = new V3(-.45, .8, .4).normalize(), T = [C.leaf_dark, C.leaf, C.leaf_light].map(c => enc(c, K.leaf)), bark = enc(C.bark);
     const put = (g, col, nrm) => { const q = g.index ? g.toNonIndexed() : g, p = q.attributes.position, m = q.attributes.normal, a = new V3(), c = new V3(); B.need(p.count, p.count); for (let i = 0; i < p.count; i += 3) { c.set(0, 0, 0); for (let j = 0; j < 3; j++) c.add(a.fromBufferAttribute(p, i + j)); const k = typeof col === 'function' ? col(c.divideScalar(3)) : col, v0 = B.n; for (let j = 0; j < 3; j++) { const v = new V3().fromBufferAttribute(p, i + j), w = nrm ? nrm(v) : new V3().fromBufferAttribute(m, i + j); B.v(v.x, v.y, v.z, w.x, w.y, w.z, k); } B.tri(v0, v0 + 1, v0 + 2); } };
     const limb = (a, b, r0, r1) => { const e = b.clone().sub(a), g = new THREE.CylinderGeometry(r1, r0, e.length(), d > 1 ? 7 : 4, 1, true); g.translate(0, e.length() / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), e.normalize())); g.translate(a.x, a.y, a.z); put(g, bark); };
-    const top = new V3(rr(-.2, .2), h * .42, rr(-.2, .2)), cc = new V3(0, h * .66, 0), balls = [[0, h * .82, 0, h * .19]]; limb(new V3(0, -.12, 0), top, h * .03, h * .02);
+    const top = new V3(rr(-.2, .2), h * .42, rr(-.2, .2)), cc = new V3(0, h * .66, 0), balls = [[0, h * .82, 0, h * .19]]; limb(new V3(0, -.12, 0), top, h * .026, h * .017);
     for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + rr(-.3, .3), e = h * rr(.15, .2), y = h * rr(.52, .68); balls.push([Math.cos(a) * e, y, Math.sin(a) * e, h * rr(.13, .17)]); const f = rr(.82, 1); if (d > 1) limb(top.clone().multiplyScalar(f), new V3(Math.cos(a) * e * .8, y - h * .03, Math.sin(a) * e * .8), h * .012, h * .005); }
-    const tone = (c, o) => { const l = c.clone().sub(o).normalize().dot(sunv) * .55 + c.clone().sub(cc).normalize().dot(sunv) * .5 + (d > 1 ? rr(-.13, .13) : 0); return T[l < -.12 ? 0 : l < .42 ? 1 : 2]; };
-    for (const [x, y, z, q] of balls) { const o = new V3(x, y, z), g = new THREE.IcosahedronGeometry(1, [0, 1, 1, 2][d]), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = new V3().fromBufferAttribute(p, i), k = q * (1 + .1 * Math.sin(v.x * 7 + x) * Math.sin(v.y * 6 + y) + .06 * Math.sin(v.z * 13 + z)); p.setXYZ(i, x + v.x * k, y + v.y * k * .82, z + v.z * k); }
-      put(g, c => tone(c, o), v => v.clone().sub(o).normalize());
-      for (let i = 0; i < [0, 0, 16, 46][d]; i++) { const e = new V3(rr(-1, 1), rr(-.8, 1), rr(-1, 1)).normalize(), c = o.clone().add(new V3(e.x, e.y * .82, e.z).multiplyScalar(q * rr(.95, 1.12))), w = q * rr(.16, .27) * (d === 2 ? 1.4 : 1), f = new THREE.CircleGeometry(w, 5); f.scale(1.25, .8, 1); f.rotateZ(rr(-1, 1)); f.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), e.clone().add(new V3(rr(-.5, .5), rr(-.2, .5), rr(-.5, .5))).normalize())); f.translate(c.x, c.y, c.z); const k = tone(c, o); put(f, k, () => e); } }
+    // dark mass of the crown + bunches: green ones break its outline, light ones lie on the sunny side
+    const lit = (c, o) => c.clone().sub(o).normalize().dot(sunv) * .5 + c.clone().sub(cc).normalize().dot(sunv) * .6;
+    for (const [x, y, z, q] of balls) { const o = new V3(x, y, z), g = new THREE.IcosahedronGeometry(1, [0, 1, 1, 2][d]), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = new V3().fromBufferAttribute(p, i), k = q * .93 * (1 + .1 * Math.sin(v.x * 7 + x) * Math.sin(v.y * 6 + y) + .06 * Math.sin(v.z * 13 + z)); p.setXYZ(i, x + v.x * k, y + v.y * k * .82, z + v.z * k); }
+      put(g, c => T[d < 2 && lit(c, o) > .5 ? 2 : lit(c, o) > .45 ? 1 : 0], v => v.clone().sub(o).normalize());
+      const nb = [0, 0, 14, 32][d]; for (let i = 0; i < nb; i++) { const yy = 1 - 1.75 * (i + .5) / nb, a = i * 2.39996 + x, e = new V3(Math.cos(a) * Math.sqrt(1 - yy * yy), yy, Math.sin(a) * Math.sqrt(1 - yy * yy)), c = o.clone().add(new V3(e.x, e.y * .82, e.z).multiplyScalar(q * rr(.92, 1.06))), l = lit(c, o) + rr(-.16, .16), hi = l > .05 && r() < .42 || l > .95, w = q * (hi ? rr(.27, .4) : rr(.36, .5)) * (d === 2 ? 1.2 : 1), k = T[hi ? 2 : l > -.05 ? 1 : 0], P = bunch(w, r, d === 2 ? 4 : 6), g2 = hi ? .16 : 0; B.need(P.length, P.length); P.forEach(([a1, b1], j) => { const n = B.v(c.x + e.x * q * g2, c.y + e.y * q * g2, c.z + e.z * q * g2, 0, 1, 0, k); B.N[n * 4] = a1 / 2 * 127; B.N[n * 4 + 1] = b1 / 2 * 127; B.N[n * 4 + 2] = 0; B.N[n * 4 + 3] = 127; if (j % 3 === 2) B.tri(n - 2, n - 1, n); }); } }
     return B; })());
   const v = new V3(), w = new V3();
   // copy of a mesh under a matrix; glass takes the hash h of its window
   const put = (B, S, m, h = 0, only) => { const e = m.elements, sx = e[0] ** 2 + e[1] ** 2 + e[2] ** 2, sy = e[4] ** 2 + e[5] ** 2 + e[6] ** 2, sz = e[8] ** 2 + e[9] ** 2 + e[10] ** 2, v0 = B.n, k = [0, 0, 0, 0]; B.need(S.n, S.m);
-    for (let i = 0; i < S.n; i++) { v.fromArray(S.P, i * 3).applyMatrix4(m); const a = S.N[i * 4] / sx, b = S.N[i * 4 + 1] / sy, c = S.N[i * 4 + 2] / sz; for (let j = 0; j < 4; j++) k[j] = S.C[i * 4 + j]; if (k[3] === K.glass) k[0] = h * 255; B.v(v.x, v.y, v.z, e[0] * a + e[4] * b + e[8] * c, e[1] * a + e[5] * b + e[9] * c, e[2] * a + e[6] * b + e[10] * c, k); }
+    for (let i = 0; i < S.n; i++) { v.fromArray(S.P, i * 3).applyMatrix4(m); const a = S.N[i * 4] / sx, b = S.N[i * 4 + 1] / sy, c = S.N[i * 4 + 2] / sz; for (let j = 0; j < 4; j++) k[j] = S.C[i * 4 + j]; if (k[3] === K.glass) k[0] = h * 255; const nn = B.v(v.x, v.y, v.z, e[0] * a + e[4] * b + e[8] * c, e[1] * a + e[5] * b + e[9] * c, e[2] * a + e[6] * b + e[10] * c, k); if (S.N[i * 4 + 3]) for (let j = 0; j < 4; j++) B.N[nn * 4 + j] = S.N[i * 4 + j]; }   // bunches of leaves: the normal holds the place in the bunch
     for (let i = 0; i < S.m; i++) B.I[B.m++] = v0 + S.I[i]; };
   const quad = (B, p, n, k) => { B.need(4, 6); const a = p.map(q => B.v(q.x, q.y, q.z, n.x, n.y, n.z, k)), f = new V3().crossVectors(new V3().subVectors(p[1], p[0]), new V3().subVectors(p[2], p[0])).dot(n) > 0; if (f) { B.tri(a[0], a[1], a[2]); B.tri(a[0], a[2], a[3]); } else { B.tri(a[0], a[2], a[1]); B.tri(a[0], a[3], a[2]); } };
   // a box or a cut box; faces smaller than "area" or thinner than "edge" (metres) are left out
@@ -75,10 +78,10 @@ export const makeKit = async (shapeGeo, D0) => {
     for (const [n, it, m, H] of IT) { if (performance.now() - tt > 40) { await new Promise(r => setTimeout(r)); tt = performance.now(); }
       const X = H.X, near = H.near; H.n++; H.box.h = Math.max(H.box.h, it[1][2] / 100);
       if (n.startsWith('SM_Zn_')) {
-        const t = (/^SM_Zn_[A-Za-z]+_([A-Za-z]+)/.exec(n) || [])[1], fl = FLAT[n], kd = fl === 'glass' ? K.glass : fl ? 0 : BK[t] || 0, tn = it[3] && it[3].tn, h = hash01(...it[1]), k = enc(tn ? tint(tn) : C[fl || BOX[t] || 'stone'], kd === K.slate ? 16 + Math.floor(h * 239) : kd), g = (style.box[n] || {}).geo;
+        const t = (/^SM_Zn_[A-Za-z]+_([A-Za-z]+)/.exec(n) || [])[1], fl = FLAT[n], kd = fl === 'glass' ? K.glass : fl ? 0 : BK[t] || (t === 'Zem' ? K.paving : t === 'Cesta' ? K.road : 0), tn = it[3] && it[3].tn, h = hash01(...it[1]), k = enc(tn ? tint(tn) : C[fl || BOX[t] || 'stone'], kd === K.slate ? 16 + Math.floor(h * 239) : kd), g = (style.box[n] || {}).geo;
         if (kd === K.glass) k[0] = Math.floor(h * 255); if (!tn && (kd === K.boards || kd === K.shingle)) k[0] = k[1] = k[2] = 0;   // 0 = the colour of the house (instance)
         box(X.boxes, g, m, k, 0, 0); box(X.far, g, m, k, .03, .05); box(X.dot, g, m, k, .3, .2); box(X.cast, g, m, k, .01, .02); continue; }
-      if (/BgStrom/.test(n)) { const q = +n.slice(-1); (near['tree' + q] = near['tree' + q] || { B: tree(q, 3), L: [] }).L.push([m, 0]); put(X.mid, tree(q, 2), m); put(X.far, tree(q, 1), m); put(X.dot, tree(q, 0), m); put(X.cast, tree(q, 1), m); continue; }
+      if (/BgStrom/.test(n)) { const q = +n.slice(-1); (near['tree' + q] = near['tree' + q] || { B: tree(q, 3), L: [] }).L.push([m, 0]); put(X.mid, tree(q, 2), m); put(X.far, tree(q, 1), m); put(X.dot, tree(q, 0), m); put(X.cast, tree(q, 2), m); continue; }
       const p = n.replace(/^SM_/, ''); if (!S[p]) continue; const gv = (it[3] || {}).gl || 0, h = gv > 1.5 ? hash01(gv, gv * 7, 3) : hash01(...it[1]), F = FAR[p];
       (near[p] = near[p] || { B: S[p][0], L: [] }).L.push([m, h]);
       if (/^ZvDlazba/.test(p)) { const b = S[p][0].bb, c = S[p][0].C; bbox(X.mid, [b[0][0], b[1][0], b[0][1], b[1][1], b[0][2], b[1][2]], m, [c[0], c[1], c[2], 0], .02, 0); }

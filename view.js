@@ -7,6 +7,8 @@ const D0 = 'data/';
 
 // ---------------------------------------------------------------- loading
 const fetch2 = (f, n = 2) => fetch(f).catch(e => n ? new Promise(r => setTimeout(r, 400)).then(() => fetch2(f, n - 1)) : Promise.reject(e));
+// = city_geo.js: a bunch of leaves with a lobed edge, like cut from paper: fan of 7 lobes
+const bunch = (w, r, m = 6) => { const P = [], L = 7 + Math.floor(r() * 3), n = L * m, ph = r() * 6.28, q = [...Array(L)].map(() => .72 + r() * .46), sq = .7 + r() * .22, pt = i => { i %= n; const a = i / n * 6.2832, k = w * (.6 + .42 * Math.sqrt(Math.abs(Math.sin(a * L / 2))) + (m > 5 && i % m === 2 ? .07 : m > 5 && i % m === 4 ? -.05 : 0)) * q[Math.floor(i / m)]; return [Math.cos(a + ph) * k * 1.22, Math.sin(a + ph) * k * sq]; }; for (let i = 0; i < n; i++) P.push([0, 0], pt(i), pt(i + 1)); return P; };   // points right / up; the shader turns the bunch to the camera
 const get = f => fetch2(f).then(r => { if (!r.ok) throw Error('missing ' + f); return r.arrayBuffer(); });
 const parseBin = b => {                                                  // anime/bake.py: positions int16, normals int8, palette index uint8, indices
   const hl = new DataView(b).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, hl))), o0 = 4 + hl;
@@ -20,19 +22,17 @@ const parseBin = b => {                                                  // anim
 };
 // round painted tree: trunk, limbs and balls of leaves in three greens (light side, middle, shade); replaces the leaf-card trees of the original
 const tree = (n, h) => {
-  let s = n * 911 + 7; const r = () => (s = s * 48271 % 2147483647) / 2147483647, rr = (a, b) => a + (b - a) * r(), P = [], N = [], K = [], sunv = new V3(-.45, .8, .4).normalize();
+  let s = n * 911 + 7; const r = () => (s = s * 48271 % 2147483647) / 2147483647, rr = (a, b) => a + (b - a) * r(), P = [], N = [], K = [], F = {}, sunv = new V3(-.45, .8, .4).normalize();
   const put = (g, col, nrm) => { const q = g.index ? g.toNonIndexed() : g, p = q.attributes.position, m = q.attributes.normal; for (let i = 0; i < p.count; i += 3) { const a = new V3().fromBufferAttribute(p, i), c = a.clone().add(new V3().fromBufferAttribute(p, i + 1)).add(new V3().fromBufferAttribute(p, i + 2)).divideScalar(3), k = typeof col === 'function' ? col(c) : col;
     for (let j = 0; j < 3; j++) { const v = new V3().fromBufferAttribute(p, i + j), w = nrm ? nrm(v) : new V3().fromBufferAttribute(m, i + j); P.push(v.x, v.y, v.z); N.push(w.x, w.y, w.z); K.push(k.r, k.g, k.b); } } };
   const limb = (a, b, r0, r1) => { const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r1, r0, d.length(), 7); g.translate(0, d.length() / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), d.normalize())); g.translate(a.x, a.y, a.z); put(g, MT.C.bark); };
   const top = new V3(rr(-.2, .2), h * .42, rr(-.2, .2)), cc = new V3(0, h * .66, 0), balls = [[0, h * .82, 0, h * .19]], T = [MT.C.leaf_dark, MT.C.leaf, MT.C.leaf_light];
-  limb(new V3(0, -.12, 0), top, h * .03, h * .02); const nb = 6; for (let i = 0; i < nb; i++) { const a = i / nb * 6.283 + rr(-.3, .3), d = h * rr(.15, .2), y = h * rr(.52, .68); balls.push([Math.cos(a) * d, y, Math.sin(a) * d, h * rr(.13, .17)]); limb(top.clone().multiplyScalar(rr(.82, 1)), new V3(Math.cos(a) * d * .8, y - h * .03, Math.sin(a) * d * .8), h * .012, h * .005); }
-  const tone = (c, o) => { const l = c.clone().sub(o).normalize().dot(sunv) * .55 + c.clone().sub(cc).normalize().dot(sunv) * .5 + rr(-.13, .13); return T[l < -.12 ? 0 : l < .42 ? 1 : 2]; };
-  for (const [x, y, z, q] of balls) { const o = new V3(x, y, z), g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = new V3().fromBufferAttribute(p, i), k = q * (1 + .1 * Math.sin(v.x * 7 + x) * Math.sin(v.y * 6 + y) + .06 * Math.sin(v.z * 13 + z)); p.setXYZ(i, x + v.x * k, y + v.y * k * .82, z + v.z * k); }
-    put(g, c => tone(c, o), v => v.clone().sub(o).normalize());
-    for (let i = 0; i < 46; i++) {                                        // loose leaves break the round outline
-      const d = new V3(rr(-1, 1), rr(-.8, 1), rr(-1, 1)).normalize(), c = o.clone().add(new V3(d.x, d.y * .82, d.z).multiplyScalar(q * rr(.95, 1.12))), e = q * rr(.16, .27), f = new THREE.CircleGeometry(e, 5); f.scale(1.25, .8, 1); f.rotateZ(rr(-1, 1)); f.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), d.clone().add(new V3(rr(-.5, .5), rr(-.2, .5), rr(-.5, .5))).normalize())); f.translate(c.x, c.y, c.z);
-      const k = tone(c, o); put(f, k, () => d); } }
-  const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', P], ['normal', N], ['color', K]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); g.setIndex([...Array(P.length / 3).keys()]);
+  limb(new V3(0, -.12, 0), top, h * .026, h * .017); const nb = 6; for (let i = 0; i < nb; i++) { const a = i / nb * 6.283 + rr(-.3, .3), d = h * rr(.15, .2), y = h * rr(.52, .68); balls.push([Math.cos(a) * d, y, Math.sin(a) * d, h * rr(.13, .17)]); limb(top.clone().multiplyScalar(rr(.82, 1)), new V3(Math.cos(a) * d * .8, y - h * .03, Math.sin(a) * d * .8), h * .012, h * .005); }
+  const lit = (c, o) => c.clone().sub(o).normalize().dot(sunv) * .5 + c.clone().sub(cc).normalize().dot(sunv) * .6;
+  for (const [x, y, z, q] of balls) { const o = new V3(x, y, z), g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = new V3().fromBufferAttribute(p, i), k = q * .93 * (1 + .1 * Math.sin(v.x * 7 + x) * Math.sin(v.y * 6 + y) + .06 * Math.sin(v.z * 13 + z)); p.setXYZ(i, x + v.x * k, y + v.y * k * .82, z + v.z * k); }
+    put(g, c => T[lit(c, o) > .45 ? 1 : 0], v => v.clone().sub(o).normalize());
+    for (let i = 0; i < 32; i++) { const yy = 1 - 1.75 * (i + .5) / 32, a = i * 2.39996 + x, e = new V3(Math.cos(a) * Math.sqrt(1 - yy * yy), yy, Math.sin(a) * Math.sqrt(1 - yy * yy)), c = o.clone().add(new V3(e.x, e.y * .82, e.z).multiplyScalar(q * rr(.92, 1.06))), l = lit(c, o) + rr(-.16, .16), hi = l > .05 && r() < .42 || l > .95, w = q * (hi ? rr(.27, .4) : rr(.36, .5)), k = T[hi ? 2 : l > -.05 ? 1 : 0], g2 = hi ? .16 : 0; for (const [a1, b1] of bunch(w, r)) { P.push(c.x + e.x * q * g2, c.y + e.y * q * g2, c.z + e.z * q * g2); N.push(sunv.x, sunv.y, sunv.z); K.push(k.r, k.g, k.b); F[P.length / 3 - 1] = [a1, b1]; } } }
+  const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', P], ['normal', N], ['color', K]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); g.setIndex([...Array(P.length / 3).keys()]); const bn = new Float32Array(P.length); for (const i in F) { bn[i * 3] = F[i][0]; bn[i * 3 + 1] = F[i][1]; bn[i * 3 + 2] = 1; } g.setAttribute('bun', new THREE.BufferAttribute(bn, 3));
   return { bb: [[-h * .3, 0, -h * .3], [h * .3, h, h * .3]], s: [{ m: 'tree', g }] };
 };
 const model = n => S.models[n] || (S.models[n] = /^BgStrom/.test(n) ? Promise.resolve().then(() => tree(+n.slice(-1), n === 'BgStrom_1' ? 10 : 12.8)) : style.has.has(n) ? get(D0 + 'm/' + n + '.bin').then(parseBin) : Promise.reject(Error('no model ' + n)));
@@ -55,7 +55,7 @@ const add = (g, m, L, o = {}) => {
   const x = new THREE.InstancedMesh(g, m, L.length); L.forEach((q, i) => x.setMatrixAt(i, q)); x.castShadow = !o.nosh; x.receiveShadow = true; x.frustumCulled = false;
   if (o.tn) o.tn.forEach((c, i) => x.setColorAt(i, c));
   if (o.mir) { x.matrixAutoUpdate = false; x.matrix.copy(MIR); x.matrixWorldNeedsUpdate = true; }   // mirrored copies: the mesh mirrors, three turns the faces
-  if (o.noInk) x.userData.noInk = 1; if (o.soft) x.userData.soft = 1; if (o.own) x.userData.own = 1; if (o.ro) x.renderOrder = o.ro; scene.add(x); S.inst.push(x);
+  if (o.noInk) x.userData.noInk = 1; if (o.soft) { x.userData.soft = 1; x.customDepthMaterial = MT.leafDepth; } if (o.own) x.userData.own = 1; if (o.ro) x.renderOrder = o.ro; scene.add(x); S.inst.push(x);
 };
 // dust, grass and pebbles along walls and the road (in UE the PCG graph PCG_Okraje; own random numbers, so not the same tufts)
 const PR = { dust: [1.0, [-1, 4], [-1, 5], [.8, 1.25], .22, 'Prach', 2], grass: [4.5, [1, 12], [1, 8], [.6, 1.25], .55, 'Trava', 3], stalk: [1.4, [6, 45], [6, 50], [.7, 1.2], .4, 'Steblo', 2], pebbles: [2.4, [5, 34], [5, 42], [.6, 1.3], .3, 'Kamienky', 3] };
@@ -107,7 +107,7 @@ const realize = async (G, wear, lit, opt) => {
         else if (/^OkKam/.test(k)) o = { nosh: 1, noInk: 1, mir };
         else if (/glass|flame/.test(s.m) && /Lampa/.test(k)) m = once('lamp', MT.lamp);
         else if (s.m === 'glass') { m = once('glass_' + k, () => MT.glass(md.bb)); g = s.g.clone(); o = { own: 1, mir };
-          g.setAttribute('lit', new THREE.InstancedBufferAttribute(new Float32Array(L.map(it => { const gv = it[3].gl || 0; return (gv > 1.5 ? hash01(gv, gv * 7, 3) : hash01(...it[1])) * 100 < lit ? 1 : 0; })), 1)); }
+          g.setAttribute('lit', new THREE.InstancedBufferAttribute(new Float32Array(L.map(it => { const gv = it[3].gl || 0; return (gv > 1.5 ? hash01(gv, gv * 7, 3) : hash01(...it[1])) * 100 < (/Vyklad|Pub|Vchod|Dvere/.test(k) ? Math.max(lit, 75) : lit) ? 1 : 0; })), 1)); }
         X.push([g, m, o]);
       }
       return () => X.forEach(([g, m, o]) => { add(g, m, MM, o); tri += g.index.count / 3 * L.length; calls++; });
@@ -156,15 +156,13 @@ const NM = new THREE.ShaderMaterial({ side: THREE.DoubleSide, blending: THREE.No
 #endif
   p = modelViewMatrix * p; n = normalMatrix * m; z = -p.z; gl_Position = projectionMatrix * p; }`,
   fragmentShader: 'varying vec3 n; varying float z; void main() { float q = floor(z * 8.0) / 8.0; vec3 m = normalize(n); if (m.z < 0.0) m = -m; gl_FragColor = vec4(m.xy, q, z - q); }' });
-// crowns hide the lines behind them and get only their own outer line
-const NMS = NM.clone(); NMS.fragmentShader = 'void main() { gl_FragColor = vec4(0.0); }';
 const INK = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { c: { value: null }, n: { value: null }, px: { value: new THREE.Vector2() }, k: { value: 1 }, on: { value: 1 } }, vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `uniform sampler2D c, n; uniform vec2 px; uniform float k, on; varying vec2 v;
 vec4 g4(vec2 u) { vec4 t = texture2D(n, u); float d = t.z + t.w; return d < 0.05 ? vec4(0.0, 0.0, 1.0, 1.0 / 400.0) : vec4(t.xy, sqrt(max(0.0, 1.0 - dot(t.xy, t.xy))), 1.0 / d); }
-float pr(vec4 a, vec4 l, vec4 r) { float m = max(a.a, max(l.a, r.a)); if (m < 0.004) return 0.0; float dist = 1.0 / m, e = smoothstep(0.004, 0.012, abs(l.a + r.a - 2.0 * a.a) / m) * smoothstep(300.0, 90.0, dist);
-  float g = max(1.0 - dot(a.xyz, l.xyz), 1.0 - dot(a.xyz, r.xyz)); return max(e, smoothstep(0.2, 0.55, g) * 0.92 * smoothstep(90.0, 25.0, dist)); }
-void main() { vec4 a = g4(v); vec2 o = px * floor(max(1.0, k * mix(1.35, 0.75, smoothstep(15.0, 120.0, 1.0 / a.a))) + 0.5); float e = max(pr(a, g4(v - vec2(o.x, 0.0)), g4(v + vec2(o.x, 0.0))), pr(a, g4(v - vec2(0.0, o.y)), g4(v + vec2(0.0, o.y))));
-  vec3 q = texture2D(c, v).rgb; q = mix(q, q * q * 0.12 + vec3(0.008, 0.005, 0.008), e * 0.95 * on); gl_FragColor = vec4(q, 1.0);
+vec2 pr(vec4 a, vec4 l, vec4 r) { float m = max(a.a, max(l.a, r.a)); if (m < 0.004) return vec2(0.0); float dist = 1.0 / m, s = max(2.0 * a.a - l.a - r.a, 0.0) / m, g = max(1.0 - dot(a.xyz, l.xyz), 1.0 - dot(a.xyz, r.xyz));
+  return vec2(smoothstep(0.03, 0.12, s) * smoothstep(330.0, 60.0, dist), max(smoothstep(0.004, 0.012, s), smoothstep(0.2, 0.55, g) * 0.8) * smoothstep(110.0, 30.0, dist)); }   // x = outline (nearer side only), y = inner edge
+void main() { vec4 a = g4(v); vec2 o = px * floor(max(1.0, k * mix(1.1, 0.7, smoothstep(10.0, 90.0, 1.0 / a.a))) + 0.5); vec2 e = max(pr(a, g4(v - vec2(o.x, 0.0)), g4(v + vec2(o.x, 0.0))), pr(a, g4(v - vec2(0.0, o.y)), g4(v + vec2(0.0, o.y))));
+  vec3 q = texture2D(c, v).rgb; q = mix(q, q * vec3(0.34, 0.33, 0.38), e.y * 0.75 * on); q = mix(q, q * q * 0.2 + vec3(0.010, 0.009, 0.012), e.x * 0.85 * on); gl_FragColor = vec4(q, 1.0);
 #include <encodings_fragment>
 }` });
 // Smoothing over time, the same as in the city (city_mat.js): every picture is moved by a part of a pixel and mixed into the previous one, shifted to the new camera.
@@ -187,7 +185,7 @@ S.init = async (canvas, o = {}) => {
   scene = S.scene = new THREE.Scene(); cam = S.cam = new THREE.PerspectiveCamera(50, 1, 0.2, 400); S.center = new V3(24.5, 3, -25); S.wild = o.wild || 0;
   const [pal, st] = await Promise.all(['palette.json', 'style.json'].map(f => fetch2(D0 + f).then(r => r.json()))); MT = S.MT = BgMat(pal); style = S.style = Object.assign(st, { key: 'viktoriansky', has: new Set(st.parts) }); ST.viktoriansky = style;
   const p = (o.pitch || -40) * Math.PI / 180, y = (o.yaw == null ? -42 : o.yaw) * Math.PI / 180; SUN.set(-Math.cos(p) * Math.cos(y), -Math.sin(p), -Math.cos(p) * Math.sin(y));
-  sun = S.light = new THREE.DirectionalLight(0xfff1da, .74); sun.castShadow = true; sun.shadow.mapSize.set(o.shadow || 4096, o.shadow || 4096); sun.shadow.bias = -0.0003; sun.shadow.radius = 1.5; hemi = new THREE.HemisphereLight(0xb9ccf5, 0xd3c6b4, .47); scene.add(sun, sun.target, hemi);
+  sun = S.light = new THREE.DirectionalLight(new THREE.Color(.845, .74, .43), 1); sun.castShadow = true; sun.shadow.mapSize.set(o.shadow || 4096, o.shadow || 4096); sun.shadow.bias = -0.0003; sun.shadow.radius = 1.5; hemi = new THREE.HemisphereLight(new THREE.Color(.155, .26, .57), new THREE.Color(.17, .26, .49), 1); scene.add(sun, sun.target, hemi);
   const dome = S.dome = new THREE.Group(), sk = new THREE.Mesh(new THREE.SphereGeometry(200, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: SKYF })); sk.renderOrder = -2;
   dome.add(sk, clouds()); dome.children.forEach(x => { x.frustumCulled = false; }); dome.userData.noInk = 1; scene.add(dome);
   const gg = new THREE.CircleGeometry(190, 48); gg.rotateX(-Math.PI / 2); const gnd = S.ground = new THREE.Mesh(gg, MT.ground()); gnd.receiveShadow = true; scene.add(gnd); S.shadow(new THREE.Box3(new V3(-10, 0, -10), new V3(10, 10, 10)));
@@ -205,7 +203,7 @@ S.render = () => {
   U.c.value = aRT.texture; U.d.value = cRT.depthTexture; U.h.value = old.texture; U.k.value = seen ? Math.max(1 / 32, st > 8 ? 1 / (st - 3) : st ? .15 : .1) : 1; U.loose.value = st > 8 ? 1 : 0; INK.uniforms.on.value = S.ink ? 1 : 0; cam.setViewOffset(W, H, hal(hn, 2) - .5, hal(hn, 3) - .5, W, H);
   R.setRenderTarget(cRT); R.render(scene, cam); const hid = [], soft = []; scene.traverse(x => { if (x.userData.soft) soft.push([x, x.material]); if (x.visible && (x.userData.noInk || x.userData.noAO || x.userData.soft)) { x.visible = false; hid.push(x); } });
   scene.overrideMaterial = NM; R.setRenderTarget(nRT); R.setClearColor(0, 0); R.clear(); R.render(scene, cam); scene.overrideMaterial = null;
-  if (soft.length) { const ks = scene.children; scene.children = soft.map(x => x[0]); soft.forEach(x => { x[0].visible = true; x[0].material = NMS; }); R.autoClear = false; R.render(scene, cam); R.autoClear = true; soft.forEach(x => { x[0].material = x[1]; }); scene.children = ks; }
+  if (soft.length) { const ks = scene.children; scene.children = soft.map(x => x[0]); soft.forEach(x => { x[0].visible = true; x[0].material = MT.leafNone; }); R.autoClear = false; R.render(scene, cam); R.autoClear = true; soft.forEach(x => { x[0].material = x[1]; }); scene.children = ks; }
   hid.forEach(x => x.visible = true); cam.clearViewOffset(); full(INK, aRT); full(TAA, now); OUT.uniforms.c.value = now.texture; full(OUT, null); hk = 1 - hk; seen = true;
 };
 })();

@@ -5,8 +5,9 @@ const { Fn, If, attribute, vec2, vec3, vec4, float, varying, fract, floor, mix, 
 // light in three flat steps instead of a gradient
 class Steps extends THREE.LightingModel {
   direct({ lightDirection, lightColor, reflectedLight }) {
-    const d = dot(T.normalView, lightDirection).toVar(), w = max(fwidth(d), .004), k = mix(mix(.06, .80, smoothstep(w.negate(), w, d)), 1, smoothstep(float(.42).sub(w), float(.42).add(w), d));
-    reflectedLight.directDiffuse.addAssign(lightColor.mul(k).mul(T.BRDF_Lambert({ diffuseColor: T.diffuseColor.rgb })));
+    const d = dot(T.normalView, lightDirection).toVar(), w = T.clamp(fwidth(d), .004, .03), k = mix(mix(.04, .90, smoothstep(w.negate(), w, d)), 1, smoothstep(float(.42).sub(w), float(.42).add(w), d));
+    const sh = smoothstep(.32, .68, lightColor.r.div(.845 * Math.PI));   // lightColor = sun x shadow; the soft rim of the shadow becomes a clean edge
+    reflectedLight.directDiffuse.addAssign(vec3(.845, .74, .43).mul(Math.PI).mul(sh).mul(k).mul(T.BRDF_Lambert({ diffuseColor: T.diffuseColor.rgb })));
   }
   indirect(builder) { const { irradiance, reflectedLight } = builder.context; reflectedLight.indirectDiffuse.addAssign(irradiance.mul(T.BRDF_Lambert({ diffuseColor: T.diffuseColor.rgb }))); }
 }
@@ -15,29 +16,35 @@ const h21 = Fn(([p]) => { const q = fract(vec3(p.x, p.y, p.x).mul(vec3(.1031, .1
 const ln = (d, w, f) => float(1).sub(smoothstep(w.sub(f.mul(.5)), w.add(f.mul(.5)).add(.0001), d));
 // instance = three rows of a matrix + (tint, seed); the same layout for houses and for single parts
 export const cityMaterial = C => {
-  const m = new Toon(), r0 = attribute('i0', 'vec4'), r1 = attribute('i1', 'vec4'), r2 = attribute('i2', 'vec4'), ii = attribute('i3', 'vec4'), p4 = vec4(T.positionGeometry, 1), wp = vec3(dot(r0, p4), dot(r1, p4), dot(r2, p4));
-  const c0 = vec3(r0.x, r1.x, r2.x), c1 = vec3(r0.y, r1.y, r2.y), c2 = vec3(r0.z, r1.z, r2.z), ng = attribute('normal', 'vec4').xyz, wn = normalize(c0.mul(ng.x.div(dot(c0, c0))).add(c1.mul(ng.y.div(dot(c1, c1)))).add(c2.mul(ng.z.div(dot(c2, c2)))));
-  m.positionNode = wp;  const W = varying(wp, 'vW'), NW = varying(wn, 'vNW'), col = varying(attribute('col', 'vec4'), 'vCol'), inst = varying(ii, 'vInst'); m.normalNode = normalize(T.cameraViewMatrix.mul(vec4(NW, 0)).xyz);
+  const m = new Toon(), r0 = attribute('i0', 'vec4'), r1 = attribute('i1', 'vec4'), r2 = attribute('i2', 'vec4'), ii = attribute('i3', 'vec4'), p4 = vec4(T.positionGeometry, 1), wp0 = vec3(dot(r0, p4), dot(r1, p4), dot(r2, p4)), n4 = attribute('normal', 'vec4'), CV = T.cameraViewMatrix, row = i => vec3(CV.element(0).element(i), CV.element(1).element(i), CV.element(2).element(i)), sc2 = T.length(vec3(r0.y, r1.y, r2.y)).mul(2),
+    wp = wp0.add(row(0).mul(n4.x).add(row(1).mul(n4.y)).add(row(2).mul(.2)).mul(sc2).mul(step(.5, n4.w)));   // bunches of leaves face the camera (in the shadow map: the sun)
+  const c0 = vec3(r0.x, r1.x, r2.x), c1 = vec3(r0.y, r1.y, r2.y), c2 = vec3(r0.z, r1.z, r2.z), ng = attribute('normal', 'vec4').xyz, wn1 = normalize(c0.mul(ng.x.div(dot(c0, c0))).add(c1.mul(ng.y.div(dot(c1, c1)))).add(c2.mul(ng.z.div(dot(c2, c2)))));
+  const wn = select(n4.w.greaterThan(.5), vec3(-.57, .64, .51), wn1); m.positionNode = wp;  const W = varying(wp, 'vW'), NW = varying(wn, 'vNW'), col = varying(attribute('col', 'vec4'), 'vCol'), inst = varying(ii, 'vInst'); m.normalNode = normalize(T.cameraViewMatrix.mul(vec4(NW, 0)).xyz);
   const kind = floor(col.w.mul(255).add(.5)), lit = uniform(.15), cu = k => vec3(C[k].r, C[k].g, C[k].b);
   const full = Fn(() => {
     const base = col.rgb.mul(col.rgb).toVar(), n = normalize(NW), t = normalize(vec3(n.z.negate(), .0001, n.x)), u = dot(W, t), v = W.y, tint = select(col.x.add(col.y).add(col.z).greaterThan(0), base, inst.rgb.mul(select(kind.greaterThan(7.5), .85, select(kind.greaterThan(2.5), .8, 1)))).toVar(), glow = float(0).toVar();
     // cell size of the drawing by kind; the pixel size must be taken outside the branches
-    const z = select(kind.lessThan(1.5), vec2(.24, .085), select(kind.lessThan(2.5), vec2(2.6, .17), select(kind.lessThan(3.5), vec2(.19, .17), vec2(.30, 1)))).toVar(), uv = vec2(u, v).toVar(), fw = max(fwidth(uv), vec2(.0001)).toVar(), P = uv.div(z).toVar(), px = max(fw.x, fw.y).toVar();
-    const side = abs(n.y).lessThan(.5), row = floor(P.y).toVar(), tone = k => select(k.lessThan(.16), .90, select(k.greaterThan(.86), 1.07, 1));
+    const z = select(kind.lessThan(1.5), vec2(.24, .085), select(kind.lessThan(2.5), vec2(2.6, .17), select(kind.lessThan(3.5), vec2(.19, .17), select(kind.lessThan(8.5), vec2(.30, 1), select(kind.lessThan(9.5), vec2(1.15, 1.15), select(kind.lessThan(10.5), vec2(.52, .26), vec2(.30, 1))))))).toVar(), flat = kind.greaterThan(8.5).and(kind.lessThan(10.5)), uv = select(flat, W.xz, vec2(u, v)).toVar(), fw = max(fwidth(uv), vec2(.0001)).toVar(), P = uv.div(z).toVar(), px = max(fw.x, fw.y).toVar();
+    const side = abs(n.y).lessThan(.5), row = floor(P.y).toVar(), tone = k => select(k.lessThan(.16), .955, select(k.greaterThan(.86), 1.035, 1));
     If(kind.greaterThan(15.5), () => {                                    // roof slates
-        If(n.y.greaterThan(.2), () => { const sd = kind.sub(16).div(239), x = P.x.add(sd.mul(61)), c = floor(x), f = x.sub(c).mul(z.x), near = float(1).sub(smoothstep(.05, .14, fw.x)); base.mulAssign(mix(float(1), tone(h21(vec2(c, kind).add(7))), near)); base.mulAssign(float(1).sub(ln(min(f, z.x.sub(f)), float(.008), fw.x).mul(near).mul(.55))); }); })
+        If(n.y.greaterThan(.2), () => { const sd = kind.sub(16).div(239), x = P.x.add(sd.mul(61)), c = floor(x), f = x.sub(c).mul(z.x), near = float(1).sub(smoothstep(.05, .14, fw.x)); base.mulAssign(mix(float(1), tone(h21(vec2(c, kind).add(7))), near)); base.mulAssign(float(1).sub(ln(min(f, z.x.sub(f)), float(.006), fw.x).mul(near).mul(.38))); }); })
+      .ElseIf(kind.greaterThan(10.5), () => { base.assign(select(inst.r.greaterThan(max(inst.g, inst.b)), base, cu('red'))); })   // shop front: green under warm walls, red under green and blue ones
+      .ElseIf(kind.greaterThan(8.5), () => { If(side.not(), () => {           // paving stones / cobbles of the road
+        const rd = kind.greaterThan(9.5), x = P.x.add(select(rd, row.mod(2).mul(.5), 0)), c = floor(x), f = vec2(x.sub(c), P.y.sub(row)).mul(z), near = float(1).sub(smoothstep(.06, .2, px.div(z.y).mul(.5))), l = max(ln(min(f.x, z.x.sub(f.x)), float(.006), px), ln(min(f.y, z.y.sub(f.y)), float(.006), px));
+        base.mulAssign(mix(float(1), select(h21(vec2(c, row)).lessThan(.2), .965, 1), near)); base.mulAssign(float(1).sub(l.mul(near).mul(select(rd, .26, .36)))); }); })
       .ElseIf(kind.greaterThan(7.5), () => { base.assign(tint); })
       .ElseIf(kind.greaterThan(6.5), () => {})
       .ElseIf(kind.greaterThan(5.5), () => { glow.assign(1); })
       .ElseIf(kind.greaterThan(4.5), () => {                              // painted window
-        const on = step(fract(col.x.add(inst.w)), lit), s = fract(u.mul(.9).add(v).div(1.5)), k = step(.30, s).mul(step(s, .47)).add(step(.53, s).mul(step(s, .58)));
-        base.assign(mix(mix(cu('glass'), cu('glass_hi'), k.mul(.8)), mix(cu('glass_lit'), vec3(1, .95, .75), k.mul(.6)), on)); glow.assign(on.mul(.2)); })
+        // the street across is mirrored in it: dark roofs below, blue sky above; warm light in shop windows
+        const h = fract(col.x.add(inst.w)), on = step(h, select(v.lessThan(3.7), .75, lit)), y = select(v.lessThan(3.7), v.sub(.6).div(3), fract(v.sub(4.2).div(3.2))), tri = k => abs(fract(k).sub(.5)).mul(2), r = tri(u.mul(.31).add(h.mul(3))).mul(.34).add(tri(u.mul(1.13).add(h)).mul(.1)).add(.3), up = smoothstep(-.004, .004, y.sub(r));
+        base.assign(mix(cu('glass'), mix(cu('glass_hi'), cu('glass_lit'), on), up)); glow.assign(up.mul(on).mul(.12)); })
       .ElseIf(kind.greaterThan(2.5), () => {                              // round shingles
         base.assign(tint); If(side, () => { const o = row.mod(2).mul(.5).toVar(), c = vec2(floor(P.x.add(o)), row).toVar(), f = P.add(vec2(o, 0)).sub(c).mul(z).toVar(), r = z.x.mul(.5), a = f.x.sub(r), e = r.sub(sqrt(max(0, r.mul(r).sub(a.mul(a))))).mul(.8).toVar(), l = float(0).toVar();
           If(f.y.lessThan(e), () => { l.assign(ln(e.sub(f.y), float(.013), px)); row.subAssign(1); o.assign(row.mod(2).mul(.5)); c.assign(vec2(floor(P.x.add(o)), row)); }).Else(() => { l.assign(ln(min(f.x, z.x.sub(f.x)), float(.003), px)); });
-          const near = float(1).sub(smoothstep(.05, .14, px)); base.mulAssign(mix(float(1), tone(h21(c.add(7))), near)); base.mulAssign(float(1).sub(l.mul(near).mul(.5))); }); })
+          const near = float(1).sub(smoothstep(.05, .14, px)); base.mulAssign(mix(float(1), tone(h21(c.add(7))), near)); base.mulAssign(float(1).sub(l.mul(near).mul(.34))); }); })
       .ElseIf(kind.greaterThan(1.5), () => {                              // boards
-        base.assign(tint); If(side, () => { const x = P.x.add(h21(vec2(row, 3)).mul(7)), c = floor(x), f = vec2(x.sub(c), P.y.sub(row)).mul(z), l = max(ln(min(f.x, z.x.sub(f.x)), float(.004), px), ln(f.y, float(.016), px)), near = float(1).sub(smoothstep(.05, .15, px)); base.mulAssign(mix(float(1), tone(h21(vec2(c, row).add(7))), near)); base.mulAssign(float(1).sub(l.mul(near).mul(.58))); }); })
+        base.assign(tint); If(side, () => { const x = P.x.add(h21(vec2(row, 3)).mul(7)), c = floor(x), f = vec2(x.sub(c), P.y.sub(row)).mul(z), l = max(ln(min(f.x, z.x.sub(f.x)), float(.003), px).mul(.3), ln(f.y, float(.011), px)), near = float(1).sub(smoothstep(.04, .13, px)); base.mulAssign(mix(float(1), tone(h21(vec2(c, row).add(7))), near)); base.mulAssign(vec3(1).sub(vec3(.42, .5, .5).mul(l.mul(near)))); }); })
       .ElseIf(kind.greaterThan(.5), () => {                               // bricks
         If(side, () => { const x = P.x.add(row.mod(2).mul(.5)), c = floor(x), f = vec2(x.sub(c), P.y.sub(row)).mul(z), l = max(ln(min(f.x, z.x.sub(f.x)), float(.005), px), ln(min(f.y, z.y.sub(f.y)), float(.005), px)), near = float(1).sub(smoothstep(.028, .08, px)), b0 = base.toVar(); base.mulAssign(mix(float(1), tone(h21(vec2(c, row).add(7))), near)); base.assign(mix(base, mix(b0, vec3(.80, .66, .50), .42), l.mul(near))); }); });
     return vec4(base, glow); });
@@ -51,8 +58,11 @@ export const inkPipeline = (R, scene, cam, o) => {
   const pass = T.pass(scene, cam, { samples: o.samples }), px = uniform(new THREE.Vector2(1, 1)), on = uniform(1), thick = uniform(1); pass.setMRT(T.mrt({ output: T.output, nd: vec4(0) }));
   const c = pass.getTextureNode('output'), nd = pass.getTextureNode('nd'), uv = T.uv();
   const g4 = Fn(([u]) => { const t = nd.sample(u).toVar(), d = t.z.add(t.w); return select(d.lessThan(.05), vec4(0, 0, 1, 1 / 1500), vec4(t.xy, sqrt(max(0, float(1).sub(dot(t.xy, t.xy)))), float(1).div(max(d, .05)))); });
-  const pr = Fn(([a, l, r]) => { const m = max(a.w, max(l.w, r.w)), dist = float(1).div(m), e = smoothstep(.004, .012, abs(l.w.add(r.w).sub(a.w.mul(2))).div(m)).mul(smoothstep(520, 110, dist)), g = max(float(1).sub(dot(a.xyz, l.xyz)), float(1).sub(dot(a.xyz, r.xyz))); return max(e, smoothstep(.2, .55, g).mul(.92).mul(smoothstep(90, 25, dist))); });
-  const out = Fn(() => { const a = g4(uv).toVar(), o = thick.mul(mix(1.35, .75, smoothstep(15, 120, float(1).div(a.w)))).max(1).toVar(), x = vec2(px.x.mul(o), 0), y = vec2(0, px.y.mul(o)), e = max(pr(a, g4(uv.sub(x)), g4(uv.add(x))), pr(a, g4(uv.sub(y)), g4(uv.add(y)))), q = c.sample(uv).rgb.toVar(); return vec4(mix(q, q.mul(q).mul(.12).add(vec3(.008, .005, .008)), e.mul(.95).mul(on)), 1); });
+  // x = outline of a shape (only on the nearer side, so it stays thin), y = inner edge (corners, frames): that one is only a darker tone of the surface
+  const pr = Fn(([a, l, r]) => { const m = max(a.w, max(l.w, r.w)), dist = float(1).div(m), s = max(a.w.mul(2).sub(l.w).sub(r.w), 0).div(m), g = max(float(1).sub(dot(a.xyz, l.xyz)), float(1).sub(dot(a.xyz, r.xyz)));
+    return vec2(smoothstep(.03, .12, s).mul(smoothstep(330, 60, dist)), max(smoothstep(.004, .012, s), smoothstep(.2, .55, g).mul(.8)).mul(smoothstep(80, 20, dist))); });
+  const out = Fn(() => { const a = g4(uv).toVar(), o = thick.mul(mix(1.1, .7, smoothstep(10, 90, float(1).div(a.w)))).toVar(), x = vec2(px.x.mul(o), 0), y = vec2(0, px.y.mul(o)), e = max(pr(a, g4(uv.sub(x)), g4(uv.add(x))), pr(a, g4(uv.sub(y)), g4(uv.add(y)))).toVar(), q = c.sample(uv).rgb.toVar();
+    q.assign(mix(q, q.mul(vec3(.34, .33, .38)), e.y.mul(.75).mul(on))); return vec4(mix(q, q.mul(q).mul(.2).add(vec3(.010, .009, .012)), e.x.mul(.85).mul(on)), 1); });
   // Smoothing over time. Parts thinner than a pixel (shutters, window bars, outlines) blink when the camera turns, so every picture is moved by a part of a pixel
   // and mixed into the previous one, which is first shifted to where the camera looks now. Nothing in the city moves, so depth and the two cameras are enough.
   const rt = () => { const t = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }); t.texture.generateMipmaps = false; return t; }, A = rt(), HI = [rt(), rt()], pipe = n => { const P = new THREE.RenderPipeline(R); P.outputColorTransform = false; P.outputNode = n; return P; };

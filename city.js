@@ -10,16 +10,16 @@ import { cityMaterial, inkPipeline, skyNode, clouds } from './city_mat.js';
 const Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) ? +Q.get(k) : d, $ = id => document.getElementById(id), say = t => { const e = $('load'); e.hidden = !t; e.textContent = t || ''; };
 const TOUCH = matchMedia('(pointer: coarse)').matches, INKON = num('ink', 1), EMBED = !!num('embed', 0), CELL = 24, ROADW = 9, NEAR = 9, NEARF = 24, LV = ['mid', 'far', 'dot'], V3 = THREE.Vector3, UP = new V3(0, 1, 0);
 const S = window.City = { err: [], stat: {}, lod: { near: num('near', TOUCH ? 12 : 18), mid: num('mid', 75), far: num('far', 230) }, ready: false, views: {} }; addEventListener('error', e => S.err.push(e.message)); addEventListener('unhandledrejection', e => { S.err.push(String(e.reason && e.reason.stack || e.reason)); say('Error: ' + e.reason); });
-const WALLS = ['76ab66', 'f0d9a8', 'dfae55', '7aaed0', 'd8826a', 'f7ecd2', 'a99bd0', 'b7b45f', '62a893', 'c96f4c'].map(c => new THREE.Color('#' + c));
+const WALLS = ['85aa62', 'fed556', '5ba3df', 'f7e3b8', 'e8836a', '62b09f', 'fbeed0', 'b39ad6', 'f2a950', '9fd0a8'].map(c => new THREE.Color('#' + c));
 if (EMBED) document.body.classList.add('embed');
 
 const main = async () => {
   const canvas = $('c'), R = S.R = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: !!num('gl', 0), powerPreference: 'high-performance' }); await R.init(); S.gpu = !!R.backend.isWebGPUBackend;
   R.toneMapping = THREE.NoToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
   const scene = S.scene = new THREE.Scene(), cam = S.cam = new THREE.PerspectiveCamera(50, 1, .5, 2600), ctl = S.ctl = new OrbitControls(cam, canvas); ctl.maxPolarAngle = 1.54; ctl.minDistance = 3; ctl.maxDistance = 900; ctl.zoomToCursor = true; ctl.enabled = !EMBED;
-  const SUN = new V3(-Math.cos(-.698) * Math.cos(-.733), Math.sin(.698), -Math.cos(-.698) * Math.sin(-.733)), sun = new THREE.DirectionalLight(0xfff1da, .74 * Math.PI), hemi = new THREE.HemisphereLight(0xb9ccf5, 0xd3c6b4, .47 * Math.PI), SR = 130; scene.add(sun, sun.target, hemi);
+  const SUN = new V3(-Math.cos(-.698) * Math.cos(-.733), Math.sin(.698), -Math.cos(-.698) * Math.sin(-.733)), sun = new THREE.DirectionalLight(new THREE.Color(.845, .74, .43), Math.PI), hemi = new THREE.HemisphereLight(new THREE.Color(.155, .26, .57), new THREE.Color(.17, .26, .49), Math.PI), SR = 130; scene.add(sun, sun.target, hemi);
   sun.castShadow = true; sun.shadow.mapSize.setScalar(TOUCH ? 2048 : 4096); Object.assign(sun.shadow.camera, { left: -SR, right: SR, top: SR, bottom: -SR, near: 1, far: 420 }); sun.shadow.camera.layers.set(1); sun.shadow.bias = -.0004; sun.shadow.normalBias = .06; sun.shadow.autoUpdate = false;
-  const CL = clouds(); scene.add(CL); scene.backgroundNode = skyNode(); scene.fog = new THREE.Fog(0xb8e3f2, 260, 1500);
+  const CL = clouds(); scene.add(CL); scene.backgroundNode = skyNode(); scene.fog = new THREE.Fog(0xa4cbe0, 260, 1500);
   say('Loading the generator…'); const kit = await makeKit(BgShape, 'data/'), mat = S.mat = cityMaterial(kit.C); let core = null; const convert = d => (core || (core = Bg.load('data/core.json'))).then(() => Bg.convert(d));
 
   // ---------------------------------------------------------------- meshes: instance buffer = 16 floats (three rows of a matrix, colour of the house, seed)
@@ -28,7 +28,7 @@ const main = async () => {
   const drop = M => { scene.remove(M.x); M.g.dispose(); }, fill = (M, n) => { if (!M.tri) n = 0; if (!n && !M.g.instanceCount) return; M.g.instanceCount = n; M.x.visible = n > 0; M.ib.needsUpdate = true; };
   const put16 = (a, o, e, c, w) => { a[o] = e[0]; a[o + 1] = e[4]; a[o + 2] = e[8]; a[o + 3] = e[12]; a[o + 4] = e[1]; a[o + 5] = e[5]; a[o + 6] = e[9]; a[o + 7] = e[13]; a[o + 8] = e[2]; a[o + 9] = e[6]; a[o + 10] = e[10]; a[o + 11] = e[14]; a[o + 12] = c.r; a[o + 13] = c.g; a[o + 14] = c.b; a[o + 15] = w; }, setH = (M, j, h) => put16(M.ib.array, j * 16, h.M.elements, h.tint, h.seed);
   // the world: H = houses and street furniture {k: type key, M, tint, seed}, TY = {key: type (city_geo build) + its meshes}, PM = near parts, GM = roads
-  let H = S.H = [], GM = null; const TY = S.TY = new Map(), PM = S.PM = {}; let nearKey = '', shX = 1e9, shK = 1, dirty = true; const SX = new V3().crossVectors(UP, SUN).normalize(), SY = new V3().crossVectors(SUN, SX);
+  let H = S.H = [], GM = null; const TY = S.TY = new Map(), PM = S.PM = {}; let fogN = 260, fogF = 1500, nearKey = '', shX = 1e9, shK = 1, dirty = true; const SX = new V3().crossVectors(UP, SUN).normalize(), SY = new V3().crossVectors(SUN, SX);
   const setWorld = (types, houses, ground) => {                          // types: Map key -> house of city_geo
     const cnt = {}; for (const h of houses) cnt[h.k] = (cnt[h.k] || 0) + 1;
     for (const [k, t] of TY) if (!cnt[k] || types.get(k) !== t.src) { for (const q in t.m) drop(t.m[q]); TY.delete(k); }
@@ -37,7 +37,7 @@ const main = async () => {
     for (const p in PM) if (!need[p] || PM[p].cap < need[p].a + need[p].b) { drop(PM[p]); delete PM[p]; } for (const p in need) if (!PM[p]) PM[p] = mesh(need[p].B, need[p].a + need[p].b);
     for (const h of houses) { const t = types.get(h.k), b = t.box; h.t = TY.get(h.k); h.furn = !!t.furn; h.sc = new V3().setFromMatrixColumn(h.M, 1).length(); h.c = new V3(b.x, (b.y + b.h) / 2, b.z).applyMatrix4(h.M); h.r = (Math.hypot(b.hx, b.hz, (b.h - b.y) / 2) + (h.furn ? 0 : 4)) * h.sc; const e = h.M.elements; h.ax = e[0] / h.sc; h.az = e[2] / h.sc; h.hx = b.hx * h.sc; h.hz = b.hz * h.sc; h.hy = (b.h - b.y) / 2 * h.sc; h.id = ++S.ids; }
     if (GM) { drop(GM); GM.g.dispose(); } GM = mesh(ground, 1); put16(GM.ib.array, 0, new THREE.Matrix4().elements, WALLS[0], 0); fill(GM, 1);
-    { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const h of houses) { x0 = Math.min(x0, h.c.x); x1 = Math.max(x1, h.c.x); z0 = Math.min(z0, h.c.z); z1 = Math.max(z1, h.c.z); } const q = houses.length ? Math.hypot(x1 - x0, z1 - z0) : 0; scene.fog.near = Math.max(260, q * .55); scene.fog.far = Math.min(2500, Math.max(1500, q * 2.6)); }
+    { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const h of houses) { x0 = Math.min(x0, h.c.x); x1 = Math.max(x1, h.c.x); z0 = Math.min(z0, h.c.z); z1 = Math.max(z1, h.c.z); } const q = houses.length ? Math.hypot(x1 - x0, z1 - z0) : 0; fogN = Math.max(260, q * .55); fogF = Math.min(2500, Math.max(1500, q * 2.6)); }
     H = S.H = houses; S.nh = houses.filter(h => !h.furn).length; nearKey = '-'; shX = 1e9; dirty = true; still = 0;
   }; S.ids = 0;
 
@@ -45,6 +45,7 @@ const main = async () => {
   const fr = new THREE.Frustum(), pv = new THREE.Matrix4(), sp = new THREE.Sphere(), L = S.lod, mm = new THREE.Matrix4(), dir = new V3();
   const select = () => {
     if (!GM) return; cam.updateMatrixWorld(); pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(pv, R.coordinateSystem); const p = cam.position, near = []; let tri = GM.tri, nh = 0, nf = 0; const cn = S.cnt = { near: 0, mid: 0, far: 0, dot: 0 };
+    { const k = Math.min(1, Math.max(0, (p.y - 6) / 70)); scene.fog.near = 25 + (fogN - 25) * k; scene.fog.far = 300 + (fogF - 300) * k; }   // blue haze at the end of a street, clear air from above
     for (const t of TY.values()) t.n = { boxes: 0, mid: 0, far: 0, dot: 0 };
     for (const h of H) { const x = p.x - h.c.x, z = p.z - h.c.z, dx = Math.max(0, Math.abs(x * h.ax + z * h.az) - h.hx), dz = Math.max(0, Math.abs(z * h.ax - x * h.az) - h.hz), dy = Math.max(0, Math.abs(p.y - h.c.y) - h.hy); h.d = Math.hypot(dx, dy, dz); h.vis = fr.intersectsSphere(sp.set(h.c, h.r)); }
     for (const h of H) h.s = h.lv === 'near' ? h.d * .85 : h.d; H.sort((a, b) => a.s - b.s);   // the same slack for the limited number of near houses
@@ -72,7 +73,7 @@ const main = async () => {
   S.measure = async (n = 30) => { S.hold = 1; const done = () => S.gpu ? R.backend.device.queue.onSubmittedWorkDone() : new Promise(r => { const g = R.backend.gl, f = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0), c = new MessageChannel(); g.flush(); c.port1.onmessage = () => { const x = g.clientWaitSync(f, 0, 0); if (x === g.ALREADY_SIGNALED || x === g.CONDITION_SATISFIED) { g.deleteSync(f); r(); } else c.port2.postMessage(0); }; c.port2.postMessage(0); }); draw(); await done(); let cpu = 0; const t0 = performance.now(); for (let i = 0; i < n; i++) { const a = performance.now(); draw(); cpu += performance.now() - a; await done(); } const ms = (performance.now() - t0) / n; S.hold = 0; return { ms: +ms.toFixed(1), cpu: +(cpu / n).toFixed(1), tri: S.stat.tri, cnt: S.cnt }; };
   S.view = k => { const v = S.views[k]; if (!v) return; cam.position.set(...v[0]); ctl.target.set(...v[1]); ctl.update(); dirty = true; };
   S.follow = (p, t, fov, inkOn) => { cam.position.set(...p); cam.up.set(0, 1, 0); cam.lookAt(...t); if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } ink.on.value = inkOn ? 1 : 0; dirty = true; };
-  const quadXZ = (B, x0, x1, z0, z1, y, c) => kit.quad(B, [new V3(x0, y, z0), new V3(x1, y, z0), new V3(x1, y, z1), new V3(x0, y, z1)], UP, kit.enc(kit.C[c])), grass = B => quadXZ(B, -2600, 2600, -2600, 2600, -.02, 'grass');
+  const quadXZ = (B, x0, x1, z0, z1, y, c, kd = 0) => kit.quad(B, [new V3(x0, y, z0), new V3(x1, y, z0), new V3(x1, y, z1), new V3(x0, y, z1)], UP, kit.enc(kit.C[c], kd)), grass = B => quadXZ(B, -2600, 2600, -2600, 2600, -.02, 'grass');
 
   // ---------------------------------------------------------------- a street: templates + copies + roads of street_geo.js
   const BT = new Map(), FT = new Map();                                 // built types: 'id|version|mirrored' -> houses, furniture model -> type
@@ -87,7 +88,7 @@ const main = async () => {
     for (const k of BT.keys()) if (!used.has(k)) BT.delete(k);
     for (const [n0, p, yaw, e] of road.items) { const n = n0.split('/').pop(), t = await furn(n), s = e.sc || 1; types.set('f|' + n, t); houses.push({ k: 'f|' + n, M: new THREE.Matrix4().makeRotationY(-yaw * Math.PI / 180).scale(new V3(s, s, s)).setPosition(p[0] / 100, p[2] / 100, p[1] / 100), tint: WALLS[0], seed: 0 }); }
     const B = new kit.Buf(), CO = { T_Cesta: 'road', T_Chodnik: 'paving', T_Obrubnik: 'kerb', paint: 'cream' }; grass(B);
-    for (const k in road.groups) { const { g, t } = road.groups[k], c = kit.enc(kit.C[CO[t]]), n = g.p.length / 3; B.need(n, n); for (let i = 0; i < n; i++) { B.v(g.p[i * 3], g.p[i * 3 + 1], g.p[i * 3 + 2], g.n[i * 3], g.n[i * 3 + 1], g.n[i * 3 + 2], c); if (i % 3 === 2) B.tri(i - 2 + B.n - 1 - i, i - 1 + B.n - 1 - i, B.n - 1); } }
+    for (const k in road.groups) { const { g, t } = road.groups[k], c = kit.enc(kit.C[CO[t]], { road: 10, paving: 9 }[CO[t]] || 0), n = g.p.length / 3; B.need(n, n); for (let i = 0; i < n; i++) { B.v(g.p[i * 3], g.p[i * 3 + 1], g.p[i * 3 + 2], g.n[i * 3], g.n[i * 3 + 1], g.n[i * 3 + 2], c); if (i % 3 === 2) B.tri(i - 2 + B.n - 1 - i, i - 1 + B.n - 1 - i, B.n - 1); } }
     setWorld(types, houses, B); return S.nh;
   };
   const mine = async first => {                                          // the saved street of the visitor; null = nothing there
@@ -113,7 +114,7 @@ const main = async () => {
     let s = 20261223, last = -1; const rnd = () => (s = s * 48271 % 2147483647) / 2147483647, cols = Math.ceil(Math.sqrt(N)), rows = Math.ceil(N / cols), pos = i => i * CELL + Math.floor(i / 2) * ROADW, posX = i => i * CELL + Math.floor(i / 5) * ROADW, W = posX(cols - 1), D = pos(rows - 1);
     for (let i = 0; i < N; i++) { let t; do t = Math.floor(rnd() * TP.length); while (t === last); last = t; const c = i % cols, r = Math.floor(i / cols), tp = TP[t], M = new THREE.Matrix4().makeRotationY(rnd() < .5 ? 0 : Math.PI).setPosition(posX(c) - W / 2, 0, pos(r) - D / 2).multiply(new THREE.Matrix4().makeTranslation(-tp.cx, 0, -tp.cz)), tint = WALLS[Math.floor(rnd() * WALLS.length)], seed = rnd(); for (let j = 0; j < tp.n; j++) houses.push({ k: 's' + t + '|' + j, M, tint, seed }); }
     const B = new kit.Buf(), ex = W / 2 + 40, ez = D / 2 + 40, rx = [], rz = [], rw = 3.2; grass(B); for (let i = 5; i < cols; i += 5) rx.push((posX(i) + posX(i - 1)) / 2 - W / 2); for (let i = 2; i < rows; i += 2) rz.push((pos(i) + pos(i - 1)) / 2 - D / 2);
-    for (const x of rx) quadXZ(B, x - rw - 1.6, x + rw + 1.6, -ez, ez, 0, 'paving'); for (const z of rz) quadXZ(B, -ex, ex, z - rw - 1.6, z + rw + 1.6, .004, 'paving'); for (const x of rx) quadXZ(B, x - rw, x + rw, -ez, ez, .012, 'road'); for (const z of rz) quadXZ(B, -ex, ex, z - rw, z + rw, .016, 'road');
+    for (const x of rx) quadXZ(B, x - rw - 1.6, x + rw + 1.6, -ez, ez, 0, 'paving', 9); for (const z of rz) quadXZ(B, -ex, ex, z - rw - 1.6, z + rw + 1.6, .004, 'paving', 9); for (const x of rx) quadXZ(B, x - rw, x + rw, -ez, ez, .012, 'road', 10); for (const z of rz) quadXZ(B, -ex, ex, z - rw, z + rw, .016, 'road', 10);
     setWorld(types, houses, B); S.nh = N; const x0 = rx[Math.floor(rx.length / 2)] || 0, z0 = rz[Math.floor(rz.length / 2)] || 0; S.views = { sky: [[x0 - 150, 95, z0 + 190], [x0, 0, z0]], street: [[x0 - 60, 2.2, z0], [x0 + 40, 5, z0]], roof: [[x0 - 42, 22, z0 + 30], [x0 + 20, 3, z0 - 10]] };
   };
 
