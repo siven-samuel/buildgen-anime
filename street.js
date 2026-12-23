@@ -175,6 +175,7 @@ addEventListener('keydown', e => {
 // ---------------------------------------------------------------- the bridge calls of the panel (ue_web.js -> BgApp.st)
 const R1 = v => Promise.resolve(typeof v === 'string' ? v : JSON.stringify(v));
 const viewCenter = () => { const r = $('c').getBoundingClientRect(); return ground({ clientX: r.left + r.width / 2, clientY: r.top + r.height * .6 }) || [0, 0]; };
+A.stSel = () => sel.size;
 A.st = {
   list: () => R1(state()),
   place: async id => { const t = await tplA(id); if (!t) return R1({ ok: 0, err: 'Empty building' }); draw = 0; drawing = ''; const g = viewCenter(); placing = { id, name: A.D[id].name || id, at: [Math.round(g[0] / 100) * 100, Math.round(g[1] / 100) * 100, 0], yaw: placing ? placing.yaw : 0, vis: true }; changed(false); return R1({ ok: 1 }); },
