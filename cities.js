@@ -25,7 +25,7 @@ export const makeCities = C => {
   // ---------------------------------------------------------------- one city: in the sea under its place until everything of it is ready
   const pause = T => () => new Promise(r => WAIT.push(r)).then(() => { if (T.dead) throw STOP; });
   const load = async i => { const c = L[i], T = C.makeTown(c.id, c.name), P = pause(T); T.i = i; T.ver = verOf(i); T.dy = -200; ON.set(c.id, T); busy = T; T.t0 = performance.now(); W.doing = 'read'; try {
-      const q = await c.get(OFF[i], P); if (T.dead) throw STOP; const TPL = {}; for (const k in q.TPL || {}) { const t = q.TPL[k]; TPL[k] = { id: t.id, v: t.v, size: t.size, org: t.org, sty: t.sty }; }
+      const q = await c.get(OFF[i], P); if (T.dead) throw STOP; const TPL = {}; for (const k in q.TPL || {}) { const t = q.TPL[k]; TPL[k] = { id: t.id, v: t.v, size: t.size, org: t.org, sty: t.sty, gr: t.gr }; }
       W.doing = 'worker'; const o = await prepare({ ST: q.ST, TPL, to: to(i), island: ISO, roads: q.roads, boxes: q.boxes }); await P(); T.ms = [performance.now() - T.t0];
       W.doing = 'dress'; const IS = Island.dress(o.IS); T.gates = o.gates; T.roads = o.ways; if (q.ST.tr) { T.H = Town.ground(THREE, { cp: q.ST.cp, TPL: q.TPL, road: o.road, tr: q.ST.tr, bs: q.ST.bs }, () => null); await P(); } T.IS = IS;
       W.doing = 'fill'; T.g.position.y = -400; T.g.updateMatrixWorld(); await C.fillTown(T, { TPL: q.TPL || {}, cp: q.ST.cp, road: o.road, wt: q.ST.wt, made: q.made, quads: q.quads }, P); await P(); T.ms.push(performance.now() - T.t0);

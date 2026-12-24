@@ -15,7 +15,10 @@ const tplOf = (id, v, out, d) => {                                        // the
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = 0;
   for (const q of pv.pcs) { x0 = Math.min(x0, q[2] - q[5] / 2); x1 = Math.max(x1, q[2] + q[5] / 2); y0 = Math.min(y0, q[3] - q[6] / 2); y1 = Math.max(y1, q[3] + q[6] / 2); z1 = Math.max(z1, q[4] + q[7] / 2); }
   if (x0 > x1) return null;
-  return { v, id, pv: { items, pcs: pv.pcs, wear: pv.wear }, org: [(x0 + x1) / 2, (y0 + y1) / 2, 0], size: [Math.round(x1 - x0), Math.round(y1 - y0), Math.round(z1)], sty: STY[d.stPl] || 'viktoriansky' };
+  // houses of it that stand apart: every one may get a height of its own on a hill. gi = number of the house for every piece, gr = their rectangles on the ground (cm, around the middle)
+  const PC = pv.pcs, par = PC.map((_, i) => i), root = i => par[i] === i ? i : (par[i] = root(par[i])), at = q => [q[2] - q[5] / 2, q[3] - q[6] / 2, q[2] + q[5] / 2, q[3] + q[6] / 2]; PC.forEach((a, i) => PC.forEach((b, k) => { const p = at(a), q = at(b); if (k > i && p[0] - 60 < q[2] && q[0] - 60 < p[2] && p[1] - 60 < q[3] && q[1] - 60 < p[3]) par[root(k)] = root(i); }));
+  const no = new Map(), gi = PC.map((_, i) => { const r = root(i); if (!no.has(r)) no.set(r, no.size); return no.get(r); }), gr = [...no.values()].map(g => { let L = PC.filter((q, i) => gi[i] === g && q[4] - q[7] / 2 < 100); if (!L.length) L = PC.filter((q, i) => gi[i] === g); const R = L.map(at), f = (k, m) => Math.round(m(...R.map(r => r[k]))), ox = (x0 + x1) / 2, oy = (y0 + y1) / 2; return [f(0, Math.min) - ox, f(1, Math.min) - oy, f(2, Math.max) - ox, f(3, Math.max) - oy]; });
+  return { v, id, gi, gr, pv: { items, pcs: pv.pcs, wear: pv.wear }, org: [(x0 + x1) / 2, (y0 + y1) / 2, 0], size: [Math.round(x1 - x0), Math.round(y1 - y0), Math.round(z1)], sty: STY[d.stPl] || 'viktoriansky' };
 };
 const F = new THREE.Matrix4().set(.01, 0, 0, 0, 0, 0, .01, 0, 0, .01, 0, 0, 0, 0, 0, 1), FI = new THREE.Matrix4().set(100, 0, 0, 0, 0, 0, 100, 0, 0, 100, 0, 0, 0, 0, 0, 1);
 const cuM = c => { const a = (c.yaw || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), mx = c.m ? -1 : 1;     // template (cm, around the centre) -> UE world
@@ -42,6 +45,7 @@ const diff = (Ps, B) => {                                                // conv
     for (let i = 0; i < B.length && cur.length >= 3; i++) { const a = B[i], b = B[(i + 1) % B.length], out = half(cur, b, a); if (out.length >= 3 && Math.abs(area(out)) > 4) O.push(out); cur = half(cur, a, b); } }
   return O;
 };
+const both = (Ps, B) => { const O = []; for (let P of Ps) { for (let i = 0; i < B.length && P.length >= 3; i++) P = half(P, B[i], B[(i + 1) % B.length]); if (P.length >= 3 && Math.abs(area(P)) > 4) O.push(P); } return O; };   // the part of convex pieces inside of convex B (CCW)
 const inside = (p, B) => { for (let i = 0; i < B.length; i++) if (cross(B[i], B[(i + 1) % B.length], p) < 0) return false; return true; };
 const polyD = (p, P) => inside(p, P) ? 0 : Math.min(...P.map((v, k) => segD(p, v, P[(k + 1) % P.length])[0]));
 const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0; return [Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t), [a[0] + dx * t, a[1] + dy * t]]; };
@@ -125,8 +129,9 @@ const FURN = { lamp: ['SM_ZvLampaUlica_1', 'SM_ZvLampaUlica_2'], tree: [['SM_BgS
 const h01 = (x, y) => { let h = (Math.imul(Math.round(x), 73856093) ^ Math.imul(Math.round(y), 19349663)) >>> 0; h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) >>> 0; return ((h ^ (h >>> 15)) & 0xFFFF) / 65536; };
 
 // everything along the roads: road surfaces, sidewalks with kerbs, paving under the buildings, lamps and trees (items for view.js)
-const roads = more => {
-  floorCp = ST.cp.filter(c => c.fl !== 0 && TPL[c.t]); floors = floorCp.map(c => ccw(corners(c, TPL[c.t], FLOOR)));
+// based = numbers of the buildings that stand on a base on a hill (terrain.js plan): no level paving around them, only a strip between the street and the house that climbs with the street
+const roads = (more, based) => {
+  floorCp = ST.cp.filter(c => c.fl !== 0 && TPL[c.t]); const onB = new Set(based && based.size ? floorCp.map((c, i) => based.has(ST.cp.indexOf(c)) ? i : -1) : []); floors = floorCp.map(c => ccw(corners(c, TPL[c.t], FLOOR)));
   const NT = net(more), R = NT.R.flatMap(x => split(x, NT.nodes)).filter(x => x.b), J = wedges(R, NT.nodes), items = [], groups = {}, gr = (k, t, sty) => groups[k] || (groups[k] = { g: G3(), t, sty }), of = r => r.link ? 'L' : '';   // L = the road to the next city (town.js)
   R.forEach(({ r, b }, j) => {
     const sty = STY[r.ys] || null, kt = 100;
@@ -160,10 +165,11 @@ const roads = more => {
     let Ps = cut(o.full.slice(), true); for (const { b } of R) for (const q of b.walk) Ps = diff(Ps, q.poly); for (let i = 0; i < j; i++) for (const q of J[i].full) Ps = diff(Ps, q);
     for (const P of Ps) prism(gr('w' + (sty || ''), WT(sty)[0], sty).g, gr('k' + (sty || ''), WT(sty)[1], sty).g, P, WALK_H, frameUV(o.f, sty ? 240 : 200), 100); });
   // paving under each building (copies with fl != 0): its footprint + 2 m, cut by the roads
-  for (const [i, P] of floors.entries()) { const c = floorCp[i], t = TPL[c.t]; let Ps = [P]; for (const { b } of R) for (const q of b.full) Ps = diff(Ps, q.poly); for (const o of J) for (const q of o.full) Ps = diff(Ps, q); for (let k = 0; k < i; k++) Ps = diff(Ps, floors[k]);
+  for (const [i, P] of floors.entries()) { const c = floorCp[i], t = TPL[c.t]; let Ps = [P]; for (const { b } of R) for (const q of b.full) Ps = diff(Ps, q.poly); for (const o of J) for (const q of o.full) Ps = diff(Ps, q); for (let k = 0; k < i; k++) if (!onB.has(k)) Ps = diff(Ps, floors[k]);
+    if (onB.has(i)) { const near = []; for (const { r, b } of R) { const W = bandsOf(Object.assign({}, r, { s: r.s + 120 }), b.P, b.cl); if (W) for (const q of W.full) { near.push(...both(Ps, q.poly)); Ps = diff(Ps, q.poly); } } Ps = near; }
     const sty = t.sty, a = (c.yaw || 0) * Math.PI / 180, f = { a: [c.x, c.y], d: [Math.cos(a), Math.sin(a)], l0: 0 };
     const gt = gr('w' + sty, WT(sty)[0], sty).g, gs = gr('k' + sty, WT(sty)[1], sty).g; for (const Q of Ps) prism(gt, gs, Q, WALK_H, frameUV(f, sty ? 240 : 200), 100); }
-  return { groups, items, rd: ways(more) };
+  return { groups, items, rd: ways(more), based };
 };
 const ways = more => net(more).R.map(x => ({ P: x.P.map(p => [p[0] / 100, p[1] / 100]), cl: x.cl, hw: x.r.w / 200, sw: x.r.s / 100, own: x.own, link: x.r.link }));   // axes in metres: for the ground, the people and the cars
 let floors = [], floorCp = [];

@@ -1,13 +1,18 @@
 // town.js - the ground of one city and its road to the next one, without a renderer: used by city.js and by its worker (town_worker.js). Metres, x / z.
 window.Town = (() => {
   const { hypot, min, max, abs, floor, round, atan2, cos, sin, sqrt, PI } = Math, HW = 3.2, SW = 1.6, WID = HW + SW;   // the road to the next city: half of the asphalt, one sidewalk
+  // the places of the buildings in metres for terrain.js plan: a rectangle and in it the houses that stand apart
+  const sites = (cp, TPL) => cp.map((c, i) => { const t = TPL[c.t]; if (!t) return null; const a = (c.yaw || 0) * PI / 180, ux = cos(a), uz = sin(a), m = c.m ? -1 : 1, hx = t.size[0] / 200, hy = t.size[1] / 200, rect = ([x0, y0, x1, y1]) => { const x = (x0 + x1) / 200 * m, y = (y0 + y1) / 200; return { x: c.x / 100 + ux * x - uz * y, z: c.y / 100 + uz * x + ux * y, ux, uz, a: (x1 - x0) / 200, b: (y1 - y0) / 200 }; };
+    return { i, fl: c.fl !== 0, x: c.x / 100, z: c.y / 100, ux, uz, a: hx, b: hy, gr: (t.gr || [[-hx * 100, -hy * 100, hx * 100, hy * 100]]).map(rect) }; }).filter(Boolean);
   // what the island has to carry. q = { cp, TPL, road (street_geo.js), tr, bs }, base(x0, x1, z0, z1) makes the plain island -> { R = its box, t, g = keys, P = painted squares, G = heights under houses and roads, steep }
   const ground = (THREE, { cp, TPL, road, tr, bs }, base) => {
-    const P = tr ? Terrain.read(tr) : new Map(), X = [], CB = []; let t = tr || ''; for (const k in road.groups) { if (k[0] === 'L') continue; const p = road.groups[k].g.p; for (let i = 0; i < p.length; i += 3) X.push(p[i], p[i + 2]); } const G0 = BgStreetGeo(THREE, { cp: [], rd: [], def: [] }, {}), X0 = []; for (const c of cp) if (TPL[c.t]) { const g = G0.corners(c, TPL[c.t], c.fl === 0 ? 100 : 200).map(v => [v[0] / 100, v[1] / 100]); X0.push(...g[0], ...g[1], ...g[2], ...g[0], ...g[2], ...g[3]); const q = G0.corners(c, TPL[c.t], 100).map(v => [v[0] / 100, v[1] / 100]); CB.push([[c.x / 100, c.y / 100], q]); X.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]); }
+    const P = tr ? Terrain.read(tr) : new Map(), X = [], CB = []; let t = tr || ''; for (const k in road.groups) { if (k[0] === 'L') continue; const p = road.groups[k].g.p; for (let i = 0; i < p.length; i += 3) X.push(p[i], p[i + 2]); } const G0 = BgStreetGeo(THREE, { cp: [], rd: [], def: [] }, {}); for (const c of cp) if (TPL[c.t]) { const q = G0.corners(c, TPL[c.t], 100).map(v => [v[0] / 100, v[1] / 100]); CB.push([[c.x / 100, c.y / 100], q]); X.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]); }
     const box = T => { const b = [1e9, -1e9, 1e9, -1e9], add = (x, z) => { b[0] = min(b[0], x); b[1] = max(b[1], x); b[2] = min(b[2], z); b[3] = max(b[3], z); }; if (T) for (const i of T) CB[i][1].forEach(p => add(...p)); const h = T ? [b[0] - 60, b[1] + 60, b[2] - 60, b[3] + 60] : [-1e9, 1e9, -1e9, 1e9]; for (let i = 0; i < X.length; i += 2) if (X[i] > h[0] && X[i] < h[1] && X[i + 1] > h[2] && X[i + 1] < h[3]) add(X[i], X[i + 1]); return b[0] > b[1] ? [-40, 40, -40, 40] : b.map(v => round(v)); };
     const R = Terrain.keep(bs || null, CB.map(q => q[0]), box, !!tr), BS = base(...R); if (!tr) for (let i = 0; i < X.length; i += 2) if (!BS.inside(X[i], X[i + 1], 6)) { t = '~'; break; }   // something stands at the shore: it gets a piece of land of its own
-    let G = Terrain.groups(P, X); const rd = (road.rd || []).filter(r => !r.link); if (tr && road.rd) { for (const r of rd) if (r.own) for (let i = 0; i + 1 < r.P.length; i++) { const [a, b] = [r.P[i], r.P[i + 1]], l = hypot(b[0] - a[0], b[1] - a[1]) || 1, u = -(b[1] - a[1]) / l * (r.hw + r.sw), v = (b[0] - a[0]) / l * (r.hw + r.sw), q = [[a[0] + u, a[1] + v], [b[0] + u, b[1] + v], [b[0] - u, b[1] - v], [a[0] - u, a[1] - v]]; X0.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]); } G = Terrain.plan(P, X0, rd, G) || G; }
+    let G = Terrain.groups(P, X); if (tr) G = Terrain.plan(P, sites(cp, TPL), (road.rd || []).filter(r => !r.link)) || G;
     let hs = 7; for (const [k, h] of G.M) hs = (hs * 31 + k % 1e6 + h * 7919 + 1e6) % 2147483629; return { R, t, P, G, g: hs + ',' + G.M.size + (G.key ? ',' + G.key : ''), steep: G.steep || 0 }; };
+  // numbers of the buildings on a base of stone, null = none
+  const based = q => q.G.pads && q.G.pads.length ? new Set(q.G.pads.map(p => p.i)) : null;
   // the whole island of a painted town (island.js custom) from the plain one
   const paint = (BS, q) => BS.custom(Object.assign(Terrain.field(q.P, q.G, (x, z) => BS.inside(x, z, 0), [0, 1, 2, 3].map(i => { const Q = BS.Q.map(p => p[i >> 1]); return i % 2 ? max(...Q) : min(...Q); })), { at: q.at }));
 
@@ -44,8 +49,8 @@ window.Town = (() => {
     let D, BS, key = ''; const base = (x0, x1, z0, z1) => { const o = Island.fit(x0, x1, z0, z1, 24, island), k = JSON.stringify(o); if (k !== key) { key = k; D = Island.data(o); BS = Object.assign(Island.dress(D.base), { Q: D.Q, custom: fd => D.custom(fd) }); } return BS; };
     const G = BgStreetGeo(THREE, ST, TPL); if (ST.auto) G.autoRoads(); let road = G.roads(), q = null, plain; const own = roads ? roads : G.ways();
     if (roads) { base(...ST.bs); plain = D.base; } else { q = ground(THREE, { cp: ST.cp, TPL, road, tr: ST.tr, bs: ST.bs }, base); q.at = ST.at; plain = q.t ? paint(BS, q) : D.base; }
-    const IS = plain === D.base ? BS : Island.dress(plain), B = boxes || ST.cp.filter(c => TPL[c.t]).map(c => G.corners(c, TPL[c.t]).map(v => [v[0] / 100, v[1] / 100])), gates = ways(IS, B, own, to); const L = gates.map((g, i) => g && road1(g, i)).filter(Boolean);
-    if (L.length) road = G.roads(L); for (const k in road.groups) { const g = road.groups[k].g; g.p = Float32Array.from(g.p); g.n = Float32Array.from(g.n); }
+    const IS = plain === D.base ? BS : Island.dress(plain), B = boxes || ST.cp.filter(c => TPL[c.t]).map(c => G.corners(c, TPL[c.t]).map(v => [v[0] / 100, v[1] / 100])), gates = ways(IS, B, own, to); const L = gates.map((g, i) => g && road1(g, i)).filter(Boolean), on = q ? based(q) : null;
+    if (L.length || on) road = G.roads(L, on); for (const k in road.groups) { const g = road.groups[k].g; g.p = Float32Array.from(g.p); g.n = Float32Array.from(g.n); }
     return { IS: plain, road: { groups: road.groups, items: road.items, rd: road.rd }, gates, ways: roads ? [...roads, ...G.ways(L)] : G.ways(L), R: q ? q.R : ST.bs }; };
   // an island without roads: both ways begin in its middle, the second one goes on straight where the first one began
   const ways = (IS, boxes, roads, to) => { const taken = []; let start = null; return to.map(p => { if (!p) return null; const g = gate({ boxes, ways: roads, IS, to: p, taken, start }); if (!g) return g; const P = [...g.p, [g.out[0] + g.d[0] * 30, g.out[1] + g.d[1] * 30]];
@@ -64,5 +69,5 @@ window.Town = (() => {
     const on = (x, z, e = .7, more = 0) => {   // more = metres past both ends
       if (x < bx[0] || x > bx[1] || z < bx[2] || z > bx[3]) return false; const q = find(x, z); return q[0] >= -more && q[0] <= L + more && abs(q[1]) <= WID + e; };
     return { P, S, L, gap, hw: HW, sw: SW, on, find, bx, yAt, y: (x, z) => yAt(find(x, z)[0]), ground: (x, z) => { const q = find(x, z); return yAt(q[0]) + (abs(q[1]) < HW ? .02 : .15); }, frame: s => { const f = max(0, min(n - 1e-6, s / st)), i = floor(f), t = f - i, p = P[i], q = P[i + 1], a = P[max(0, i - 1)], b = P[min(n, i + 2)], x = (q[0] - a[0]) * (1 - t) + (b[0] - p[0]) * t, z = (q[1] - a[1]) * (1 - t) + (b[1] - p[1]) * t, l = hypot(x, z); return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, x / l, z / l]; } }; };
-  return { ground, paint, gate, ways, road, prepare, deck, HW, SW, WID };
+  return { ground, based, sites, paint, gate, ways, road, prepare, deck, HW, SW, WID };
 })();

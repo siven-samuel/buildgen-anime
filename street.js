@@ -70,6 +70,9 @@ const home = all => { const b = new THREE.Box3(), tw = Terrain.town(ST.cp.map(c 
 // ---------------------------------------------------------------- the 3D view in Streets: select, drag, place, draw roads, keys
 const ray = e => { const r = $('c').getBoundingClientRect(), rc = new THREE.Raycaster(); rc.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, S.cam); return rc.ray; };
 const lf = (x, y) => CW && CW.lift ? CW.lift(x / 100, y / 100) : 0;   // height of the houses and roads at a place
+const top = (x, y) => Math.max(lf(x, y), CW && CW.hgt ? Math.max(0, CW.hgt(x / 100, y / 100)) : 0);
+// the height a building stands at: on a hill its own one (terrain.js plan); one that is only held over the ground gets about the height it will have there
+const seat = (c, t, held) => { if (!ST.tr || !CW) return 0; const h = held || !CW.level ? null : CW.level(ST.cp.indexOf(c)); if (h != null) return h; if (!held) return lf(c.x, c.y); let lo = 1e9, hi = -1e9; for (const p of [[c.x, c.y], ...corners(c, t)]) { const v = top(p[0], p[1]); lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo < .3 ? hi : lo + (hi - lo) * .6; };
 // a place for a house or a road has to be on the land or up to 60 m from it (a click on the sea at a low angle ends kilometres away); the brush may go 250 m out to make new islands
 const okAt = p => { const I = CW && CW.isl; if (!I) return true; const x = p[0] / 100, z = p[1] / 100, o = I.o; if (TE.on) return Math.abs(x - o.cx) < o.a + o.m + 250 && Math.abs(z - o.cz) < o.b + o.m + 250; return [.5, -20, -40, -60].some(e => I.inside(x, z, e)); };
 const ground = e => { const p = ground0(e); return p && okAt(p) ? p : null; }, FAR = 'Click on the land or close to the shore';
@@ -77,10 +80,10 @@ const ground0 = e => { const R = ray(e); if (ST.tr && CW && CW.hgt) { const o = 
   if (R.direction.y > -1e-4) return null; const t = -R.origin.y / R.direction.y; const p = R.at(t, new V()); return [p.x * 100, p.z * 100]; };
 const pick = e => {
   const R = ray(e); let best = null, bt = 1e18;
-  for (const c of ST.cp) { const t = TPL[c.t]; if (!t) continue; const M = new THREE.Matrix4().multiplyMatrices(F, cuM(c)), I = M.clone().invert(), r = R.clone().applyMatrix4(I);
-    const h = r.intersectBox(new THREE.Box3(new V(-t.size[0] / 2, -t.size[1] / 2, 0), new V(t.size[0] / 2, t.size[1] / 2, Math.max(300, t.size[2]))), new V()); if (!h) continue;
+  for (const c of ST.cp) { const t = TPL[c.t]; if (!t) continue; const h0 = seat(c, t), M = new THREE.Matrix4().multiplyMatrices(F, cuM(Object.assign({}, c, { z: h0 * 100 }))), I = M.clone().invert(), r = R.clone().applyMatrix4(I);
+    const h = r.intersectBox(new THREE.Box3(new V(-t.size[0] / 2, -t.size[1] / 2, h0 ? -100 : 0), new V(t.size[0] / 2, t.size[1] / 2, Math.max(300, t.size[2]))), new V()); if (!h) continue;
     const d = h.applyMatrix4(M).distanceTo(R.origin); if (d < bt) { bt = d; best = c.n; } }
-  const g = ground(e); if (g) { const d = Math.hypot(g[0] / 100 - R.origin.x, g[1] / 100 - R.origin.z, R.origin.y); if (d < bt) for (const r of ST.rd) { const b = bands(r); if (b && b.full.some(x => inside(g, x.poly))) { best = r.n; break; } } }
+  const g = ground(e); if (g) { const d = Math.hypot(g[0] / 100 - R.origin.x, g[1] / 100 - R.origin.z, R.origin.y - (ST.tr ? top(g[0], g[1]) : 0)); if (d < bt) for (const r of ST.rd) { const b = bands(r); if (b && b.full.some(x => inside(g, x.poly))) { best = r.n; break; } } }
   return best;
 };
 const byN = n => ST.cp.find(c => c.n === n) || ST.rd.find(r => r.n === n);
@@ -89,16 +92,16 @@ const OM = { sel: ovMat(0xff8a1a), hov: ovMat(0xffffff), gh: ovMat(0x3f99ff), dr
 let hover = null, drag = null, tip = null;
 const ov = () => {                                                       // outlines: selected (orange), under the mouse (white), placing (blue), road being drawn (yellow)
   const g = new THREE.Group(); g.userData.noAO = 1;
-  const box = (c, t, m, off) => { const P = corners(Object.assign({}, c, off ? { x: c.x + off[0], y: c.y + off[1] } : {}), t), h0 = lf(c.x, c.y), h = h0 + Math.max(3, t.size[2]) / 100, L = [];
-    for (let i = 0; i < 4; i++) { const a = P[i], b = P[(i + 1) % 4]; for (const y of [h0 + .05, h]) L.push(a[0] / 100, y, a[1] / 100, b[0] / 100, y, b[1] / 100); L.push(a[0] / 100, h0 + .05, a[1] / 100, a[0] / 100, h, a[1] / 100); }
+  const box = (c, t, m, off, held = !!off) => { const c1 = off ? Object.assign({}, c, { x: c.x + off[0], y: c.y + off[1] }) : c, P = corners(c1, t), h0 = seat(c1, t, held), h = h0 + Math.max(3, t.size[2]) / 100, L = [];
+    for (let i = 0; i < 4; i++) { const a = P[i], b = P[(i + 1) % 4]; for (const y of [h0 + .05, h]) L.push(a[0] / 100, y, a[1] / 100, b[0] / 100, y, b[1] / 100); const g0 = ST.tr ? Math.min(h0, top(a[0], a[1])) : 0; L.push(a[0] / 100, g0 + .05, a[1] / 100, a[0] / 100, h, a[1] / 100); }   // on a hill the corners go down to the ground: the base of stone
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(L, 3)); const l = new THREE.LineSegments(G, m); l.renderOrder = 10; l.userData.noAO = 1; g.add(l); };
-  const top = (x, y) => Math.max(lf(x, y), CW && CW.hgt ? Math.max(0, CW.hgt(x / 100, y / 100)) : 0), line = (P, m, y = .3, f = lf) => { if (ST.tr) P = P.flatMap((q, i) => { const p = P[i - 1]; if (!p) return [q]; const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 200) || 1; return Array.from({ length: n }, (_, k) => [p[0] + (q[0] - p[0]) * (k + 1) / n, p[1] + (q[1] - p[1]) * (k + 1) / n]); });   // follows the hills
+  const line = (P, m, y = .3, f = lf) => { if (ST.tr) P = P.flatMap((q, i) => { const p = P[i - 1]; if (!p) return [q]; const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 200) || 1; return Array.from({ length: n }, (_, k) => [p[0] + (q[0] - p[0]) * (k + 1) / n, p[1] + (q[1] - p[1]) * (k + 1) / n]); });   // follows the hills
     const G = new THREE.BufferGeometry().setFromPoints(P.map(q => new V(q[0] / 100, y + f(q[0], q[1]), q[1] / 100))); const l = new THREE.Line(G, m); l.renderOrder = 10; l.userData.noAO = 1; g.add(l); };
   const road = (r, m, off) => { const b = bands(off ? Object.assign({}, r, { p: r.p.map(q => [q[0] + off[0], q[1] + off[1], 0]) }) : r); if (!b) { if (r.p[0]) line([r.p[0], [r.p[0][0] + 1, r.p[0][1]]], m); return; }
     const n = b.P.length, hw = r.w / 2 + r.s; line(b.P.map((p, i) => [p[0] + b.N[i][0] * hw, p[1] + b.N[i][1] * hw]), m); line(b.P.map((p, i) => [p[0] - b.N[i][0] * hw, p[1] - b.N[i][1] * hw]), m); };
   for (const c of ST.cp) { const t = TPL[c.t]; if (!t) continue; const s = sel.has(c.n); if (s || hover === c.n) box(c, t, s ? OM.sel : OM.hov, s && drag && drag.d ? drag.d : null); }
   for (const r of ST.rd) { const s = sel.has(r.n); if (s || hover === r.n) road(r, s ? OM.sel : OM.hov, s && drag && drag.d ? drag.d : null); }
-  if (placing && placing.vis) { const t = TPL[placing.id]; if (t) { box({ x: placing.at[0], y: placing.at[1], z: 0, yaw: placing.yaw }, t, OM.gh); const f = front({ yaw: placing.yaw }); line([[placing.at[0], placing.at[1]], [placing.at[0] + f[0] * (t.size[0] / 2 + 400), placing.at[1] + f[1] * (t.size[0] / 2 + 400)]], OM.gh); } }
+  if (placing && placing.vis) { const t = TPL[placing.id]; if (t) { box({ x: placing.at[0], y: placing.at[1], z: 0, yaw: placing.yaw }, t, OM.gh, null, true); const f = front({ yaw: placing.yaw }); line([[placing.at[0], placing.at[1]], [placing.at[0] + f[0] * (t.size[0] / 2 + 400), placing.at[1] + f[1] * (t.size[0] / 2 + 400)]], OM.gh, .3, top); } }
   if (draw) { const r = ST.rd.find(q => q.n === drawing); const P = r ? r.p.slice() : []; if (tip) P.push(tip.p); if (P.length) line(P, OM.dr, .4, top);
     if (tip && tip.snap) { const m = new THREE.Mesh(new THREE.SphereGeometry(.6, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false, toneMapped: false })); m.position.set(tip.p[0] / 100, .4 + top(tip.p[0], tip.p[1]), tip.p[1] / 100); m.renderOrder = 11; m.userData.noAO = 1; g.add(m); } }
   if (TE.on) { const W = CW && CW.hgt ? (x, z) => Math.max(0, CW.hgt(x, z)) : () => 0, up = TE.tool === 'add' ? TE.h : 0;
