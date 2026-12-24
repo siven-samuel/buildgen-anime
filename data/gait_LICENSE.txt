@@ -1,0 +1,6 @@
+gait.json is derived from the 100STYLE dataset (recorded human motion).
+
+Authors: Ian Mason, Sebastian Starke, Taku Komura
+Source:  https://zenodo.org/records/8127870
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Changes: a few whole strides of twelve walking styles were picked, turned into angles and offsets of a simple figure, evened in time, joined into loops and reduced to 8 bits (anime/people/gait_rec.py).
