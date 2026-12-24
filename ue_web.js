@@ -34,7 +34,7 @@ addEventListener('DOMContentLoaded', () => {
   const sub = document.getElementById('stSub'); sub.parentNode.insertBefore(box, sub); const g = i => box.querySelector('#' + i), ui = () => { g('fmN').value = F.n; g('fmO').textContent = F.n; g('fmC').checked = !!F.c; try { localStorage.setItem('bg-anime-fill', JSON.stringify(F)); } catch (e) {} }; ui();
   g('fmN').oninput = e => { F.n = +e.target.value; ui(); }; g('fmC').onchange = e => { F.c = e.target.checked ? 1 : 0; ui(); };
   const run = async o => { g('fmGo').disabled = g('fmX').disabled = true; g('fmI').textContent = o.n ? 'Building the city…' : ''; try { const r = await st().fillMine(o); g('fmI').textContent = r.err || (r.n ? r.n + ' buildings, ' + r.roads + ' streets. Press again for another layout.' : 'The filled city is gone.'); } catch (e) { g('fmI').textContent = 'The city could not be laid out'; host().err.push('fill ' + e.stack); } g('fmGo').disabled = g('fmX').disabled = false; };
-  parent.document.getElementById('fillL').hidden = false; g('fmGo').onclick = () => run({ n: F.n, colours: F.c }); g('fmX').onclick = () => run({ n: 0 });
+  parent.document.getElementById('fillL').hidden = false; parent.document.getElementById('terL').hidden = false; g('fmGo').onclick = () => run({ n: F.n, colours: F.c }); g('fmX').onclick = () => run({ n: 0 });
   for (const b of pv.querySelectorAll('#stSub [data-v=k],#stSub [data-v=s],#stSub [data-v=g]')) b.hidden = true;
   const ol = pv.querySelector('#stEmpty ol'); while (ol && ol.children[2]) ol.children[2].remove();
   setInterval(() => { const s = parent.BgApp.st; if (s && document.activeElement !== cb) cb.checked = !!s.state().auto; }, 1000);

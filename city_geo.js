@@ -83,7 +83,7 @@ export const makeKit = async (shapeGeo, D0, low = false) => {
         if (kd === K.glass) k[0] = Math.floor(h * 255); if (!tn && (kd === K.boards || kd === K.shingle)) k[0] = k[1] = k[2] = 0;   // 0 = the colour of the house (instance)
         { const e = m.elements; if (e[13] - (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9])) / 2 < .4) { const c = [0, 4, 8].map(i => [e[i] / 2, e[i + 2] / 2, Math.abs(e[i + 1])]).sort((p, q) => p[2] - q[2]), f = mir ? -1 : 1; H.foot.push([f * e[12], e[14], f * c[0][0], c[0][1], f * c[1][0], c[1][1]]); } }   // what stands on the ground: no grass there
         box(X.boxes, g, m, k, 0, 0); box(X.far, g, m, k, .03, .05); box(X.dot, g, m, k, .3, .2); box(X.cast, g, m, k, .01, .02); continue; }
-      if (/BgStrom/.test(n)) { const q = +n.slice(-1); const D = low ? [2, 2, 0] : [3, 3, 1]; put(X.boxes, tree(q, D[0]), m); put(X.far, tree(q, D[1]), m); put(X.dot, tree(q, D[2]), m); put(X.cast, tree(q, 2), m); continue; }
+      if (/BgStrom/.test(n)) { const q = +n.slice(-1); const D = low ? [2, 1, 0] : [3, 3, 1]; put(X.boxes, tree(q, D[0]), m); put(X.far, tree(q, D[1]), m); put(X.dot, tree(q, D[2]), m); put(X.cast, tree(q, low ? 0 : 2), m); continue; }
       const p = n.replace(/^SM_/, ''); if (!S[p]) continue; const gv = (it[3] || {}).gl || 0, h = gv > 1.5 ? hash01(gv, gv * 7, 3) : hash01(...it[1]), F = FAR[p];
       (near[p] = near[p] || { B: S[p][0], L: [] }).L.push([m, h]);
       if (/^ZvDlazba/.test(p)) { const b = S[p][0].bb, c = S[p][0].C; bbox(X.mid, [b[0][0], b[1][0], b[0][1], b[1][1], b[0][2], b[1][2]], m, [c[0], c[1], c[2], 0], .02, 0); bbox(X.far, [b[0][0], b[1][0], b[0][1], b[1][1], b[0][2], b[1][2]], m, [c[0], c[1], c[2], 0], .1, 0); }
