@@ -68,8 +68,9 @@ const bandsOf = (r, P, cl, ends = []) => {                               // ends
 // ---------------------------------------------------------------- joints: roads that meet
 // Ends drawn by hand rarely meet exactly. net() gives every road with its ends pulled together: two ends that lie closer than the width of the road meet where their
 // axes cross, an end beside another road goes on to the axis of it. Every road only gets longer or shorter in its own direction (sideways only when it has to).
-const net = () => {
-  const R = ST.rd.map(r => { const a = axis(r); return { r, P: a.P, cl: a.cl, w: r.w / 2 + r.s, own: !!(r.auto || r.g), cut: [], join: [] }; }).filter(x => x.P.length > 1), dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), nodes = [];
+// more = roads that are not saved in the street: the ones to the next cities (town.js road)
+const net = (more = []) => {
+  const R = [...ST.rd, ...more].map(r => { const a = axis(r); return { r, P: a.P, cl: a.cl, w: r.w / 2 + r.s, own: !!(r.auto || r.g || r.link), cut: [], join: [] }; }).filter(x => x.P.length > 1), dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), nodes = [];
   const E = []; R.forEach((x, j) => { if (!x.cl) for (const e of [0, 1]) { const n = x.P.length, p = x.P[e ? n - 1 : 0], q = x.P[e ? n - 2 : 1], l = dist(p, q) || 1; E.push({ i: E.length, x, j, e, p, u: [(p[0] - q[0]) / l, (p[1] - q[1]) / l] }); } });   // u = out of the road
   const move = (E, X) => { const P = (E.e ? E.x.P : E.x.P.slice().reverse()).slice(); if (dist(E.p, X) < .5) { P[P.length - 1] = X; } else { P.pop(); while (P.length > 1 && (P[P.length - 1][0] - X[0]) * E.u[0] + (P[P.length - 1][1] - X[1]) * E.u[1] > -100) P.pop(); const q = P[P.length - 1]; if ((q[0] - X[0]) * E.u[0] + (q[1] - X[1]) * E.u[1] > -50) return false; P.push(X); } E.x.P = E.e ? P : P.reverse(); E.p = X; return true; };
   const meet = (p, u, q, v) => { const c = u[0] * v[1] - u[1] * v[0]; if (Math.abs(c) < .26) return null; const t = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / c; return [p[0] + u[0] * t, p[1] + u[1] * t]; };   // the lines cross under more than 15 degrees
@@ -124,16 +125,16 @@ const FURN = { lamp: ['SM_ZvLampaUlica_1', 'SM_ZvLampaUlica_2'], tree: [['SM_BgS
 const h01 = (x, y) => { let h = (Math.imul(Math.round(x), 73856093) ^ Math.imul(Math.round(y), 19349663)) >>> 0; h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) >>> 0; return ((h ^ (h >>> 15)) & 0xFFFF) / 65536; };
 
 // everything along the roads: road surfaces, sidewalks with kerbs, paving under the buildings, lamps and trees (items for view.js)
-const roads = () => {
+const roads = more => {
   floorCp = ST.cp.filter(c => c.fl !== 0 && TPL[c.t]); floors = floorCp.map(c => ccw(corners(c, TPL[c.t], FLOOR)));
-  const NT = net(), R = NT.R.flatMap(x => split(x, NT.nodes)).filter(x => x.b), J = wedges(R, NT.nodes), items = [], groups = {}, gr = (k, t, sty) => groups[k] || (groups[k] = { g: G3(), t, sty });
+  const NT = net(more), R = NT.R.flatMap(x => split(x, NT.nodes)).filter(x => x.b), J = wedges(R, NT.nodes), items = [], groups = {}, gr = (k, t, sty) => groups[k] || (groups[k] = { g: G3(), t, sty }), of = r => r.link ? 'L' : '';   // L = the road to the next city (town.js)
   R.forEach(({ r, b }, j) => {
     const sty = STY[r.ys] || null, kt = 100;
     for (const f of b.asph) { let Ps = [f.poly]; for (let i = 0; i < j; i++) for (const o of R[i].b.asph) Ps = diff(Ps, o.poly);
-      const g = gr('a' + (sty || ''), 'T_Cesta', sty).g; for (const P of Ps) prism(g, null, P, ROAD_H, frameUV(f, sty ? 400 : 300), kt); }
+      const g = gr(of(r) + 'a' + (sty || ''), 'T_Cesta', sty).g; for (const P of Ps) prism(g, null, P, ROAD_H, frameUV(f, sty ? 400 : 300), kt); }
     for (const [wi, f] of b.walk.entries()) { let Ps = [f.poly]; const S = b.asph.length, k0 = wi % S; if (S > 2) b.asph.forEach((q, k) => { const d = Math.abs(k - k0); if (d > 1 && !(b.cl && d === S - 1)) Ps = diff(Ps, q.poly); });   // a road that crosses itself
       R.forEach((o, i) => { if (i !== j) for (const q of o.b.asph) Ps = diff(Ps, q.poly); if (i < j) for (const q of o.b.walk) Ps = diff(Ps, q.poly); }); for (const o of J) for (const q of o.asph) Ps = diff(Ps, q);
-      const gt = gr('w' + (sty || ''), WT(sty)[0], sty).g, gs = gr('k' + (sty || ''), WT(sty)[1], sty).g;
+      const gt = gr(of(r) + 'w' + (sty || ''), WT(sty)[0], sty).g, gs = gr(of(r) + 'k' + (sty || ''), WT(sty)[1], sty).g;
       for (const P of Ps) prism(gt, gs, P, WALK_H, frameUV(f, sty ? 240 : 200), kt); }
     if (!sty && r.w >= 600) for (const f of b.asph) {                   // Modern: dashed centre line (3 m dash, 9 m step), not across other roads
       const e = b.P[b.P.indexOf(f.a) + 1]; if (!e) continue; const L = Math.hypot(e[0] - f.a[0], e[1] - f.a[1]);
@@ -162,9 +163,9 @@ const roads = () => {
   for (const [i, P] of floors.entries()) { const c = floorCp[i], t = TPL[c.t]; let Ps = [P]; for (const { b } of R) for (const q of b.full) Ps = diff(Ps, q.poly); for (const o of J) for (const q of o.full) Ps = diff(Ps, q); for (let k = 0; k < i; k++) Ps = diff(Ps, floors[k]);
     const sty = t.sty, a = (c.yaw || 0) * Math.PI / 180, f = { a: [c.x, c.y], d: [Math.cos(a), Math.sin(a)], l0: 0 };
     const gt = gr('w' + sty, WT(sty)[0], sty).g, gs = gr('k' + sty, WT(sty)[1], sty).g; for (const Q of Ps) prism(gt, gs, Q, WALK_H, frameUV(f, sty ? 240 : 200), 100); }
-  return { groups, items, rd: ways() };
+  return { groups, items, rd: ways(more) };
 };
-const ways = () => net().R.map(x => ({ P: x.P.map(p => [p[0] / 100, p[1] / 100]), cl: x.cl, hw: x.r.w / 200, sw: x.r.s / 100, own: x.own }));   // axes in metres: for the ground, the people and the cars
+const ways = more => net(more).R.map(x => ({ P: x.P.map(p => [p[0] / 100, p[1] / 100]), cl: x.cl, hw: x.r.w / 200, sw: x.r.s / 100, own: x.own, link: x.r.link }));   // axes in metres: for the ground, the people and the cars
 let floors = [], floorCp = [];
 
 // ---------------------------------------------------------------- auto road (user 18. 12. 2026: "a road in front of the buildings")

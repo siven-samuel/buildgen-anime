@@ -83,13 +83,14 @@ export const makeKit = async (shapeGeo, D0, low = false) => {
   const TN = {}, tint = t => TN[t] || (TN[t] = (() => { const c = new THREE.Color('#' + t.slice(0, 6)), h = {}; c.getHSL(h, THREE.SRGBColorSpace); return c.setHSL(h.h, Math.min(1, h.s * 1.35), Math.min(.93, h.l * .82 + .2), THREE.SRGBColorSpace); })());   // = view_mat.js tint
   // trees belong to "boxes": the same mesh near and mid, so nothing changes on the way to a tree
   // one building -> list of houses (one per piece of the building, the parts go to the nearest piece): {X meshes, near parts, box, tri}
-  const build = async (pv, mir) => {
+  // pause = called every few milliseconds: a city that is built while somebody walks (cities.js)
+  const build = async (pv, mir, pause) => {
     const PC = pv.pcs && pv.pcs.length ? pv.pcs : [[0, 0, 0, 0, 0, 100, 100, 600]], O = PC.map(q => ({ X: { boxes: new Buf(), mid: new Buf(), far: new Buf(), dot: new Buf(), cast: new Buf() }, near: {}, foot: [], sol: [], n: 0, box: { x: q[2] / 100 * (mir ? -1 : 1), z: q[3] / 100, y: Math.max(0, (q[4] - q[7] / 2) / 100), hx: q[5] / 200, hz: q[6] / 200, h: (q[4] + q[7] / 2) / 100 } })), IT = [], names = new Set();
     const home = p => { let b = 0, bd = 1e18; for (let i = 0; i < PC.length; i++) { const q = PC[i], dx = Math.max(0, Math.abs(p[0] - q[2]) - q[5] / 2), dy = Math.max(0, Math.abs(p[1] - q[3]) - q[6] / 2), dz = Math.max(0, Math.abs(p[2] - q[4]) - q[7] / 2) * .3, d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; b = i; } } return O[b]; };
     for (const it of pv.items) { const n = it[0].split('/').pop(); if (/^(SM_)?Ok(?!no)/.test(n)) continue; IT.push([n, it, mat(it), home(it[1])]); if (!n.startsWith('SM_Zn_') && !/BgStrom/.test(n)) names.add(n.replace(/^SM_/, '')); }
     const S = {}; await Promise.all([...names].map(async n => { if (!parts.has(n)) { console.warn('no model', n); return; } S[n] = [await load('m/', n), await load('l1/', n)]; }));
     let tt = performance.now();
-    for (const [n, it, m, H] of IT) { if (performance.now() - tt > 40) { await new Promise(r => setTimeout(r)); tt = performance.now(); }
+    for (const [n, it, m, H] of IT) { if (performance.now() - tt > (pause ? 3 : 40)) { await (pause ? pause() : new Promise(r => setTimeout(r))); tt = performance.now(); }
       const X = H.X, near = H.near; H.n++; H.box.h = Math.max(H.box.h, it[1][2] / 100);
       if (n.startsWith('SM_Zn_')) {
         const t = (/^SM_Zn_[A-Za-z]+_([A-Za-z]+)/.exec(n) || [])[1], fl = FLAT[n], kd = fl === 'glass' ? K.glass : fl ? 0 : BK[t] || (t === 'Zem' ? K.paving : t === 'Cesta' ? K.road : 0), tn = it[3] && it[3].tn, h = hash01(...it[1]), k = enc(tn ? tint(tn) : C[fl || BOX[t] || 'stone'], kd === K.slate ? 16 + Math.floor(h * 239) : kd), g = (style.box[n] || {}).geo;

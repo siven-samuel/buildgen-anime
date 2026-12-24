@@ -3,12 +3,12 @@
 // style, lamps and trees along them, paving under each building, and "Auto road" (a road in front of the buildings, new 18. 12. 2026).
 // State in the panel's format (window.__bg.streetState, like UE). Coordinates: UE cm (X, Y, Z up); three (m): x = X, y = Z, z = Y.
 (() => {
-const A = BgApp, S = BgView, V = THREE.Vector3, $ = i => document.getElementById(i), KEY = 'bg-anime-street';
+const A = BgApp, S = BgView, V = THREE.Vector3, $ = i => document.getElementById(i);
+let KEY = World.key(World.cur().id);   // the city that is open here (world.js): the first one keeps the old name in the storage
 const pan = () => { try { return $('p').contentWindow.__bg; } catch (e) { return null; } }, b64 = o => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
 // anime version: only Victorian
 const STY = { 21: 'viktoriansky' }, NAMES = { 21: 'Victorian' };
-let ST = { cp: [], rd: [], def: [800, 300, 0, 1, 1, 40, 0xFFE8CE, 21], auto: 1, n: 1 };
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.cp) ST = Object.assign(ST, s); } catch (e) {}
+const ST = {}, load = () => { for (const k in ST) delete ST[k]; Object.assign(ST, { cp: [], rd: [], def: [800, 300, 0, 1, 1, 40, 0xFFE8CE, 21], auto: 1, n: 1 }); try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.cp) Object.assign(ST, s); } catch (e) {} }; load();   // always the same object: street_geo.js holds it
 let sel = new Set(), draw = 0, drawing = '', placing = null, undo = [], redo = [], fresh = !localStorage.getItem(KEY);
 const TPL = {}, RES = {}, PEND = {};   // RES / PEND: answers of the core (Web Worker, bg.js) per building and doc version
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) {} };
@@ -29,7 +29,7 @@ const tpl = id => {
   const v = (A.ver || {})[id.split('#')[0]] || 0; let t = TPL[id]; if (t && t.v === v) return t;
   const r = core(id, d, v); if (!r) return null; const q = tplOf(id, v, r.o, d); if (q) TPL[id] = q; return q;
 };
-const { F, cuM, corners, front, bands, inside, segD, roads, autoRoads, tplOf, fillCity, docOf, partsOf } = BgStreetGeo(THREE, ST, TPL);
+const { F, cuM, corners, front, bands, inside, segD, roads, ways, autoRoads, tplOf, fillCity, docOf, partsOf } = BgStreetGeo(THREE, ST, TPL);
 
 // ---------------------------------------------------------------- state for the panel (= UBuildGenStreetLib::State)
 const state = () => {
@@ -50,10 +50,10 @@ const city = () => CP || (CP = new Promise((res, rej) => { const f = document.cr
 S.follow = () => { if (CW && S.over) CW.follow(S.cam.position.toArray(), A.C.target.toArray(), S.cam.fov, S.ink); };
 const rebuild = async () => {
   if (A.mode !== 'street') return; if (busy) { again = true; return; } busy = true;
-  try { const c = await city(); do { again = false; const t0 = performance.now();
+  try { const c = await city(); do { again = false; const t0 = performance.now(), at = KEY;
     for (const id of new Set(ST.cp.map(c => c.t))) await tplA(id);   // new templates: the core works in the worker, the page keeps drawing
     if (ST.auto) { autoRoads(); save(); }
-    const n = await c.setStreet(TPL, ST.cp, roads(), ST.tr, ST.wt, ST.bs); if (c.base && JSON.stringify(c.base) !== JSON.stringify(ST.bs)) { ST.bs = c.base; save(); } if (again) continue;
+    const n = await c.setStreet(TPL, ST.cp, roads(), ST.tr, ST.wt, ST.bs, { roads, ways }); if (KEY !== at) { again = true; continue; } if (c.base && JSON.stringify(c.base) !== JSON.stringify(ST.bs)) { ST.bs = c.base; save(); } if (again) continue;
     if (A.mode === 'street') { S.over = 1; $('city').style.display = ''; }
     A.ms = performance.now() - t0; if (!homed && (ST.cp.length || ST.rd.length)) { homed = true; home(); } ov(); S.dirty = true;
     $('msg').textContent = `${ST.cp.length} ${ST.cp.length === 1 ? 'building' : 'buildings'}, ${ST.rd.length} ${ST.rd.length === 1 ? 'road' : 'roads'} · ${n} houses, ${Math.round(A.ms)} ms` + (c.steep > .005 ? ` · steepest road ${Math.round(c.steep * 100)} %${c.steep > .3 ? ' – draw it longer or with bends' : ''}` : '');
@@ -202,6 +202,8 @@ addEventListener('keydown', e => {
 });
 
 // ---------------------------------------------------------------- the bridge calls of the panel (ue_web.js -> BgApp.st)
+const openCity = () => { if (TE.on) terrain(false); KEY = World.key(World.cur().id); load(); fresh = false; sel = new Set(); draw = 0; drawing = ''; placing = null; hover = null; undo = []; redo = []; homed = false; ov();
+  if (!ST.cp.length && !ST.rd.length) { A.C.target.set(0, 0, 0); S.cam.position.set(-95, 62, 78); A.C.update(); S.dirty = true; } $('msg').textContent = 'Opening ' + World.cur().name + '…'; rebuild(); push(); };
 const R1 = v => Promise.resolve(typeof v === 'string' ? v : JSON.stringify(v));
 const viewCenter = () => { const r = $('c').getBoundingClientRect(); return ground({ clientX: r.left + r.width / 2, clientY: r.top + r.height * .6 }) || [0, 0]; };
 A.stSel = () => sel.size;
@@ -226,9 +228,9 @@ A.st = {
   save: id => { delete TPL[id]; delete RES[id]; delete PEND[id]; tpl(id); rebuild(); setTimeout(() => { const p = pan(); if (p && p.streetRefresh) p.streetRefresh(); }, 50); return R1('spustene'); },
   fill: () => R1({ ok: 0, err: 'Blocks are only in the Unreal plugin' }),
   // whole quarters from the visitor's buildings (o = {n, colours, seed}); a new fill replaces the last one, n = 0 only clears it
-  fillMine: async o => { const strip = () => { ST.cp = ST.cp.filter(c => !c.g); ST.rd = ST.rd.filter(r => !r.g); }; placing = null; draw = 0; drawing = ''; sel = new Set();
+  fillMine: async o => { const at = KEY, strip = () => { ST.cp = ST.cp.filter(c => !c.g); ST.rd = ST.rd.filter(r => !r.g); }; placing = null; draw = 0; drawing = ''; sel = new Set();
     if (!o.n) { snap(); strip(); homed = false; changed(true); return { n: 0 }; }
-    const ids = Object.keys(A.D || {}).filter(id => (A.D[id].pieces || []).length).flatMap(id => partsOf(A.D, id)).slice(0, 40); for (const [i, id] of ids.entries()) { $('msg').textContent = `Preparing house ${i + 1} of ${ids.length}…`; await tplA(id); } for (const c of ST.cp) await tplA(c.t);
+    const ids = Object.keys(A.D || {}).filter(id => (A.D[id].pieces || []).length).flatMap(id => partsOf(A.D, id)).slice(0, 40); for (const [i, id] of ids.entries()) { $('msg').textContent = `Preparing house ${i + 1} of ${ids.length}…`; await tplA(id); } for (const c of ST.cp) await tplA(c.t); if (KEY !== at) return { n: 0, err: 'Another city was opened meanwhile' };
     snap(); strip(); if (ST.auto) autoRoads(); const q = fillCity(ids, o.n, o.seed || Math.floor(Math.random() * 4294967295), o.colours !== 0); if (!q) { rebuild(); return { n: 0, err: 'Build at least one building first' }; }
     const k = {}; for (const c of q.cp) { k[c.t] = (k[c.t] || 0) + 1; ST.cp.push(Object.assign({ n: 'cp' + ST.n++, l: (A.D[c.t.split('#')[0]].name || 'Building') + ' – city ' + k[c.t] }, c)); } q.rd.forEach((r, i) => ST.rd.push(Object.assign({ n: 'road' + ST.n++, l: 'City road ' + (i + 1) }, r)));
     homed = false; changed(true); return { n: q.cp.length, roads: q.rd.length }; },
@@ -238,6 +240,10 @@ A.st = {
   enter: async () => { // the Streets tab: the first time a sample street (the sample buildings in a row, auto road in front of them)
     if (fresh && !ST.cp.length && !ST.rd.length) { fresh = false; let y = 0; for (const id of Object.keys(A.D || {})) { const t = await tplA(id); if (!t || ST.cp.length >= 4) continue; ST.cp.push({ n: 'cp' + ST.n++, l: (A.D[id].name || 'Building') + ' 1', t: id, x: Math.round(t.size[0] / 2 / 100) * 100, y: y + Math.round(t.size[1] / 2 / 100) * 100, z: 0, yaw: 0, m: 0 }); y += Math.ceil(t.size[1] / 100) * 100 + 300; } ST.def[7] = 21; save(); }                                            // the sample street is Victorian (its own lamps and trees)
     homed = false; if (ST.cp.length) $('msg').textContent = 'Building the street…'; rebuild(); push(); },
+  // ---- the world: more cities, each on its island, neighbours in the list joined by a road over a bridge (world.js, cities.js)
+  cities: () => { const w = World.read(); return { cur: World.cur().id, list: w.list.map(c => ({ id: c.id, name: c.name })) }; },
+  city: id => { if (id !== World.cur().id) { World.pick(id); openCity(); } }, cityNew: name => { World.add(name); openCity(); }, cityName: (id, name) => World.rename(id, name),
+  cityDel: id => { const own = id === World.cur().id; if (!World.remove(id)) return false; if (own) openCity(); else rebuild(); return true; },
   leave: () => { terrain(false); placing = null; hover = null; S.extra('ov', null); S.over = 0; if ($('city')) $('city').style.display = 'none'; S.dirty = true; },
   state
 };

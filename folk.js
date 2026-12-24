@@ -1,5 +1,6 @@
 // folk.js - who walks in the streets: puts one person together from the parts of data/people.json (made by anime/people/people.py) and picks the colours.
 // outfit(r) with r = random numbers 0..1 -> { man, old, parts, pal: { slot: [in the sun, in the shade] }, k = size, skirt = its length for hero_body.js }
+import { NAT } from './hero_body.js';
 export const rng = a => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const hx = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'), ch = c => [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16));
 export const shade = c => { const [r, g, b] = ch(c); return hx(r * .775) + hx(g * .72) + hx(b * .755); }, both = c => [c, shade(c)], light = (c, k = .22) => ch(c).map(v => hx(v + (255 - v) * k)).join('');
@@ -29,5 +30,13 @@ export const outfit = r => {
   }
   const pal = {}; for (const k in c) if (c[k]) pal[k] = both(c[k]); if (!pal.brace) pal.brace = pal.top; pal.rib = c.sock === c.leg ? pal.sock : both(shade(c.sock)); for (const k of ['skin', 'hair', 'top', 'coll', 'vest', 'bot', 'leg', 'sock', 'shoe', 'heel', 'hat', 'acc', 'apr']) if (pal[k]) pal[k + '2'] = CLOTH.has(k) ? pal[k].map(fold) : [pal[k][1], pal[k][1]];
   pal.iris = [eye[0], eye[0]]; pal.iris2 = [eye[1], eye[1]]; pal.blush = [mixc(skin, 'e8836f', .38), mixc(shade(skin), 'c8604f', .3)]; if (c.leg === skin) pal.leg2 = pal.skin2; const grey = lum(hair) > 120; pal.hair2 = [mixc(hair, '140c10', grey ? .26 : .40), mixc(shade(hair), '140c10', grey ? .24 : .36)]; pal.hairl = both(mixc(hair, 'fff0e4', grey ? .42 : .22)); pal.skinl = both(mixc(skin, '3a1c14', .52)); pal.lip = both(mixc(skin, '8a2f38', .42)); pal.lip2 = both(mixc(skin, 'd8606a', .42)); const vary = r(); return { man, old, parts, pal, coat: man || parts.includes('trousersw') || parts.includes('shortsw'), k: old ? .95 + .03 * vary : man ? .97 + .06 * vary : .95 + .075 * vary, skirt }; };
+// how somebody walks (hero_body.js nat): the same steps, but everybody has their own tempo, swing of the arms, sway, posture. l = the person of outfit(), r = random numbers
+export const gait = (l, r) => {
+  const q = (a, b) => a + (b - a) * r(), is = p => r() < p, long = l.skirt > .7, m = l.man, o = l.old, D = Math.PI / 180, amp = q(.72, 1.22) * (o ? .62 : 1), one = q(.82, 1.18), pt = l.parts, arm = k => ({ amp: 15 * amp * (k ? one : 2 - one), rest: 4.5 + q(-1.5, 1.5) - (o ? 3 : 0), bend: 14 + q(-3, 6) + (o ? 9 : 0), fold: 10 * amp, away: m ? q(1, 5) : q(-1, 1.5) });
+  const N = { seed: q(0, 90), v: (o ? q(.78, 1.05) : m ? q(1.18, 1.52) : q(1.12, 1.45)) * (long ? .95 : 1), T: q(.95, 1.05) * (o ? .93 : 1) * (m ? 1.02 : .97) * (long ? .95 : 1), push: NAT.push * (o ? .85 : 1) * q(.95, 1.05), heel: NAT.heel * (o ? .7 : 1) * q(.85, 1.1), bob: NAT.bob * q(.9, 1.1), sway: (m ? .95 : 1.05) * q(.8, 1.3), twist: (m ? .85 : 1.1) * q(.8, 1.2), tilt: (m ? 2.8 : 4) * q(.8, 1.2), roll: (m ? 1.9 : 1.2) * q(.7, 1.3), wide: (m ? .068 : .056) * q(.85, 1.2) + (o ? .012 : 0), out: (m ? q(5, 11) : q(3, 8)) * D + (o ? .05 : 0), lean: (o ? q(4, 10) : q(-1.5, 2.5)) * D, nod: (o ? q(-5, -1) : q(-2, 3)) * D, cock: q(-2, 2) * D, arm: [arm(0), arm(1)] };
+  // hands with something to do: the basket hangs in the left one; a strap that is held in the right one, some old men walk with their hands behind the back
+  if (pt.includes('basket')) Object.assign(N.arm[0], { hold: 'basket', amp: 4 * amp, bend: 20, fold: 2, away: 5 });
+  else if (pt.includes('bagw') && is(.55)) Object.assign(N.arm[1], { hold: [-.07, 1.13, .185], pole: [-.55, -1, -.1] }); else if (pt.includes('bagm') && is(.55)) Object.assign(N.arm[1], { hold: [-.06, 1.13, .18], pole: [-.55, -1, -.1] });
+  else if (o && m && is(.5)) for (const k of [0, 1]) Object.assign(N.arm[k], { hold: [k ? -.05 : .05, .855 + k * .02, -.185], pole: [k ? -.9 : .9, -.3, -.55] }); return N; };
 const lum = c => { const [r, g, b] = ch(c); return r * .3 + g * .59 + b * .11; };
 const mixc = (a, b, k) => { const x = ch(a), y = ch(b); return x.map((v, i) => hx(v + (y[i] - v) * k)).join(''); };

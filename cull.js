@@ -1,13 +1,17 @@
 // cull.js - what the camera cannot see is not sent to the card. The picture stays the same, a phone has a half of the work.
 const TAU = Math.PI * 2, wrap = a => a - TAU * Math.round(a / TAU);
 
-// a big mesh without an index (ground, cliffs) cut to squares of `cell` metres; three leaves out the squares outside of the view. set(geometry) = new shape
+// the arrays of a mesh without an index, A = { position: [array, 3], ... }, cut to squares of `cell` metres -> a list of the same (town_worker.js does it beside the picture)
+export const cut = (A, cell) => { const p = A.position[0], n = p.length / 9, C = new Map(), O = [];
+  for (let t = 0; t < n; t++) { const i = t * 9, k = Math.floor((p[i] + p[i + 3] + p[i + 6]) / 3 / cell) * 4096 + Math.floor((p[i + 2] + p[i + 5] + p[i + 8]) / 3 / cell); let L = C.get(k); if (!L) C.set(k, L = []); L.push(t); }
+  for (const L of C.values()) { const q = {}; for (const k in A) { const [a, m] = A[k], w = m * 3, o = new a.constructor(L.length * w); L.forEach((t, j) => { for (let c = 0; c < w; c++) o[j * w + c] = a[t * w + c]; }); q[k] = [o, m]; } O.push(q); } return O; };
+
+// a big mesh without an index (ground, cliffs) cut to squares of `cell` metres; three leaves out the squares outside of the view. set(geometry) = new shape, one(arrays) = one more square
 export const pieces = (THREE, mat, cell = 70, shadow = false) => {
   const G = new THREE.Group(); G.visible = false; G.tris = 0;
-  G.set = g => { for (const m of [...G.children]) { G.remove(m); m.geometry.dispose(); } const p = g.attributes.position.array, n = p.length / 9, C = new Map();
-    for (let t = 0; t < n; t++) { const i = t * 9, k = Math.floor((p[i] + p[i + 3] + p[i + 6]) / 3 / cell) * 4096 + Math.floor((p[i + 2] + p[i + 5] + p[i + 8]) / 3 / cell); let L = C.get(k); if (!L) C.set(k, L = []); L.push(t); }
-    for (const L of C.values()) { const q = new THREE.BufferGeometry(); for (const k in g.attributes) { const a = g.attributes[k], w = a.itemSize * 3, O = new a.array.constructor(L.length * w); L.forEach((t, j) => { for (let c = 0; c < w; c++) O[j * w + c] = a.array[t * w + c]; }); q.setAttribute(k, new THREE.BufferAttribute(O, a.itemSize, a.normalized)); }
-      q.computeBoundingSphere(); const m = new THREE.Mesh(q, mat); m.receiveShadow = shadow; m.tri = L.length; G.add(m); } G.visible = true; };
+  G.empty = () => { for (const m of [...G.children]) { G.remove(m); m.geometry.dispose(); } };
+  G.one = A => { const q = new THREE.BufferGeometry(); for (const k in A) q.setAttribute(k, new THREE.BufferAttribute(A[k][0], A[k][1])); q.computeBoundingSphere(); const m = new THREE.Mesh(q, mat); m.receiveShadow = shadow; m.tri = A.position[0].length / 9; G.add(m); G.visible = true; return m; };
+  G.set = g => { G.empty(); const A = {}; for (const k in g.attributes) A[k] = [g.attributes[k].array, g.attributes[k].itemSize]; for (const q of cut(A, cell)) G.one(q); G.visible = true; };
   G.seen = fr => { G.tris = 0; for (const m of G.children) if (fr.intersectsSphere(m.geometry.boundingSphere)) G.tris += m.tri; return G.tris; };
   return G; };
 
