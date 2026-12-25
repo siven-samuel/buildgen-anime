@@ -1,0 +1,8 @@
+// turn.js - faces like in a drawn film: the nose, the jaw and the far lashes are drawn differently from the front and from a little to the side. Such marks have colours of their own in data/people.json and data/hero.json:
+// nf_<colour> = of the front drawing, seen from the front and from the side; nr_ / nl_ = of the drawing turned by 42 degrees, seen from her right / left side only; ns_ = seen from the side only. city_mat.js fades them in and out (faded = skin). Made by anime/hero/hero.py (turned), test/lineup.py draws them the same way.
+export const kindOf = n => ({ nf_: 1, nr_: 2, nl_: 3, ns_: 4 })[n.slice(0, 3)] || 0;
+export const plain = n => kindOf(n) ? n.slice(3) : n;
+// from where the camera sees the head: degrees, 0 = from the front, > 0 = from her left side. rows = bones (3 x 4 numbers each), o = where the head begins there
+export const seenFrom = (rows, o, cam) => { const at = k => rows[o + k * 4 + 1] * 1.5 + rows[o + k * 4 + 2] * .05 + rows[o + k * 4 + 3], c = [cam.x - at(0), cam.y - at(1), cam.z - at(2)], d = k => c[0] * rows[o + k] + c[1] * rows[o + 4 + k] + c[2] * rows[o + 8 + k]; return Math.atan2(d(0), d(2)) * 180 / Math.PI; };
+// the same mesh for somebody farther away: only the front drawing, in the usual colours
+export const frontOnly = (q, names) => { const K = names.map(kindOf), to = names.map((n, i) => K[i] ? names.indexOf(plain(n)) : i), nor = q.nor.slice(), I = []; for (let i = 0; i < q.I.length; i += 3) if (K[nor[q.I[i] * 4 + 3]] < 2) I.push(q.I[i], q.I[i + 1], q.I[i + 2]); for (let i = 3; i < nor.length; i += 4) nor[i] = to[nor[i]]; return { ...q, nor, I: q.I.constructor.from(I) }; };
