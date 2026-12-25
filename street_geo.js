@@ -101,7 +101,7 @@ const wedges = (parts, nodes) => { const O = []; for (const X of nodes) { const 
     const na = [-a.d[1], a.d[0]], nb = [b.d[1], -b.d[0]], poly = (ra, rb) => { const p = [X[0] + na[0] * ra, X[1] + na[1] * ra], q = [X[0] + nb[0] * rb, X[1] + nb[1] * rb], c = a.d[0] * b.d[1] - a.d[1] * b.d[0];
       if (th < 1.75) { const t = Math.abs(c) < 1e-6 ? 0 : ((q[0] - p[0]) * b.d[1] - (q[1] - p[1]) * b.d[0]) / c, T = [p[0] + a.d[0] * t, p[1] + a.d[1] * t], u = (T[0] - q[0]) * b.d[0] + (T[1] - q[1]) * b.d[1]; if (t <= 0 && u <= 0) return [ccw([X, p, T, q])]; }
       const n = Math.max(1, Math.ceil(th / .26)), o = []; for (let k = 0; k <= n; k++) { const g = a.a + Math.PI / 2 + th * k / n, r = ra + (rb - ra) * k / n; o.push([X[0] + Math.cos(g) * r, X[1] + Math.sin(g) * r]); } return o.slice(1).map((v, k) => ccw([X, o[k], v])); };
-    const ra = a.q.r, rb = b.q.r; O.push({ r: ra, f: a.f, asph: poly(ra.w / 2, rb.w / 2), full: poly(ra.w / 2 + ra.s, rb.w / 2 + rb.s) }); }); }
+    const ra = a.q.r, rb = b.q.r; O.push({ r: ra.dt && !rb.dt ? rb : ra, X, f: a.f, asph: poly(ra.w / 2, rb.w / 2), full: poly(ra.w / 2 + ra.s, rb.w / 2 + rb.s) }); }); }
   return O; };
 // a sharp bend (over 95 degrees) inside of one road = two roads that meet there, or its corner would be a long spike
 const split = (x, nodes) => { const { r } = x; let P = x.P, cl = x.cl; if (P.length < 3) return [{ r, b: bandsOf(r, P, cl, x.cut) }]; const m = P.length - (cl ? 1 : 0), sharp = i => { const a = P[(i - 1 + m) % m], b = P[i], c = P[(i + 1) % m], u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]]; return u[0] * v[0] + u[1] * v[1] < -.09 * Math.hypot(...u) * Math.hypot(...v); };
@@ -133,9 +133,12 @@ const h01 = (x, y) => { let h = (Math.imul(Math.round(x), 73856093) ^ Math.imul(
 const roads = (more, based) => {
   floorCp = ST.cp.filter(c => c.fl !== 0 && TPL[c.t]); const onB = new Set(based && based.size ? floorCp.map((c, i) => based.has(ST.cp.indexOf(c)) ? i : -1) : []); floors = floorCp.map(c => ccw(corners(c, TPL[c.t], FLOOR)));
   const NT = net(more), R = NT.R.flatMap(x => split(x, NT.nodes)).filter(x => x.b), J = wedges(R, NT.nodes), items = [], groups = {}, gr = (k, t, sty) => groups[k] || (groups[k] = { g: G3(), t, sty }), of = r => r.link ? 'L' : '';   // L = the road to the next city (town.js)
+  // a dirt road (r.dt): no sidewalk, under every paved road, cut by none of its kind (their ragged edges lie over each other). uv = metres from the axis, half of the width (+ 1000 = between two kerbs: no ragged edge there); city_mat.js dirtMaterial
+  const hard = R.filter(x => !x.r.dt), dirt = (r, Ps, uv, j) => { const g = gr(of(r) + 'D', 'dirt').g, h = ROAD_H + (j % 4) * .4, one = (P, k) => prism(g, null, P, h, p => [uv(p), r.w / 200 + k], 100); for (const { b } of hard) for (const q of b.asph) Ps = diff(Ps, q.poly); for (const { b } of hard) for (const q of b.walk) { if (!Ps.length) return; for (const P of both(Ps, q.poly)) one(P, 1000); Ps = diff(Ps, q.poly); } for (const P of Ps) one(P, 0); };
   R.forEach(({ r, b }, j) => {
     const sty = STY[r.ys] || null, kt = 100;
-    for (const f of b.asph) { let Ps = [f.poly]; for (let i = 0; i < j; i++) for (const o of R[i].b.asph) Ps = diff(Ps, o.poly);
+    if (r.dt) { for (const f of b.asph) { const u = frameUV(f, 100); dirt(r, [f.poly], p => u(p)[1], j); } return; }
+    for (const f of b.asph) { let Ps = [f.poly]; for (let i = 0; i < j; i++) if (!R[i].r.dt) for (const o of R[i].b.asph) Ps = diff(Ps, o.poly);
       const g = gr(of(r) + 'a' + (sty || ''), 'T_Cesta', sty).g; for (const P of Ps) prism(g, null, P, ROAD_H, frameUV(f, sty ? 400 : 300), kt); }
     for (const [wi, f] of b.walk.entries()) { let Ps = [f.poly]; const S = b.asph.length, k0 = wi % S; if (S > 2) b.asph.forEach((q, k) => { const d = Math.abs(k - k0); if (d > 1 && !(b.cl && d === S - 1)) Ps = diff(Ps, q.poly); });   // a road that crosses itself
       R.forEach((o, i) => { if (i !== j) for (const q of o.b.asph) Ps = diff(Ps, q.poly); if (i < j) for (const q of o.b.walk) Ps = diff(Ps, q.poly); }); for (const o of J) for (const q of o.asph) Ps = diff(Ps, q);
@@ -160,7 +163,7 @@ const roads = (more, based) => {
     }
   });
   // the open corners of the joints
-  J.forEach((o, j) => { const sty = STY[o.r.ys] || null, cut = (Ps, all) => { for (const { b } of R) for (const q of b.asph) Ps = diff(Ps, q.poly); J.forEach((v, i) => { if (all || i < j) for (const q of v.asph) Ps = diff(Ps, q); }); return Ps; };
+  J.forEach((o, j) => { if (o.r.dt) { dirt(o.r, o.asph.slice(), p => Math.hypot(p[0] - o.X[0], p[1] - o.X[1]) / 100, j); return; } const sty = STY[o.r.ys] || null, cut = (Ps, all) => { for (const { r, b } of R) if (all || !r.dt) for (const q of b.asph) Ps = diff(Ps, q.poly); J.forEach((v, i) => { if (all || i < j && !v.r.dt) for (const q of v.asph) Ps = diff(Ps, q); }); return Ps; };
     for (const P of cut(o.asph.slice())) prism(gr('a' + (sty || ''), 'T_Cesta', sty).g, null, P, ROAD_H, frameUV(o.f, sty ? 400 : 300), 100);
     let Ps = cut(o.full.slice(), true); for (const { b } of R) for (const q of b.walk) Ps = diff(Ps, q.poly); for (let i = 0; i < j; i++) for (const q of J[i].full) Ps = diff(Ps, q);
     for (const P of Ps) prism(gr('w' + (sty || ''), WT(sty)[0], sty).g, gr('k' + (sty || ''), WT(sty)[1], sty).g, P, WALK_H, frameUV(o.f, sty ? 240 : 200), 100); });
@@ -185,11 +188,11 @@ const autoRoads = () => {
     if (a.f[0] * b.f[0] + a.f[1] * b.f[1] < .94) continue;              // same way, fronts within 6 m, gap along the row under 30 m
     if (Math.abs(b.d - a.d) < 600 && Math.max(a.u0, b.u0) - Math.min(a.u1, b.u1) < 3000) par[root(k)] = root(i); }
   const rows = {}; C.forEach((x, i) => (rows[root(i)] = rows[root(i)] || []).push(x));
-  const W = ST.def[0], SW = ST.def[1], R = Object.values(rows).map(L => { const f = L[0].f, tg = [-f[1], f[0]]; let d = -1e18, u0 = 1e18, u1 = -1e18;
+  const DT = ST.def[9] ? 1 : 0, W = DT ? ST.def[10] || 450 : ST.def[0], SW = DT ? 0 : ST.def[1], R = Object.values(rows).map(L => { const f = L[0].f, tg = [-f[1], f[0]]; let d = -1e18, u0 = 1e18, u1 = -1e18;
     for (const x of L) { d = Math.max(d, x.d); u0 = Math.min(u0, x.u0); u1 = Math.max(u1, x.u1); }
     return { f, tg, d, u0, u1, done: false }; });
   const mk = (f, tg, D, u0, u1, w, s) => { const e = Math.max(600, w / 2 + s); ST.rd.push({ n: 'auto' + ST.n++, l: 'Auto road', p: [[f[0] * D + tg[0] * (u0 - e), f[1] * D + tg[1] * (u0 - e), 0], [f[0] * D + tg[0] * (u1 + e), f[1] * D + tg[1] * (u1 + e), 0]].map(q => q.map(Math.round)),
-    w, s, c: 0, lm: ST.def[3], tr: ST.def[4], li: ST.def[5], lk: ST.def[6], ys: ST.def[7] || 0, auto: 1 }); };
+    w, s, c: 0, lm: ST.def[3], tr: ST.def[4], li: ST.def[5], lk: ST.def[6], ys: ST.def[7] || 0, auto: 1, ...(DT ? { dt: 1 } : {}) }); };
   for (const a of R) { if (a.done) continue; a.done = true;
     const b = R.find(o => !o.done && a.f[0] * o.f[0] + a.f[1] * o.f[1] < -.94 && (() => { const g = -o.d - a.d, ou0 = -o.u1, ou1 = -o.u0; return g > 600 && g < W + 2 * SW + 2 * SETBACK + 3000 && Math.min(a.u1, ou1) > Math.max(a.u0, ou0); })());
     if (b) { b.done = true; const g = -b.d - a.d, need = W + 2 * SW + 2 * SETBACK; let w = W, s = SW; if (g < need) { s = Math.max(0, Math.min(SW, (g - 2 * SETBACK - W) / 2)); w = Math.max(300, Math.min(W, g - 2 * SETBACK - 2 * s)); }

@@ -50,7 +50,7 @@ window.Town = (() => {
     const G = BgStreetGeo(THREE, ST, TPL); if (ST.auto) G.autoRoads(); let road = G.roads(), q = null, plain; const own = roads ? roads : G.ways();
     if (roads) { base(...ST.bs); plain = D.base; } else { q = ground(THREE, { cp: ST.cp, TPL, road, tr: ST.tr, bs: ST.bs }, base); q.at = ST.at; plain = q.t ? paint(BS, q) : D.base; }
     const IS = plain === D.base ? BS : Island.dress(plain), B = boxes || ST.cp.filter(c => TPL[c.t]).map(c => G.corners(c, TPL[c.t]).map(v => [v[0] / 100, v[1] / 100])), gates = ways(IS, B, own, to); const L = gates.map((g, i) => g && road1(g, i)).filter(Boolean), on = q ? based(q) : null;
-    if (L.length || on) road = G.roads(L, on); for (const k in road.groups) { const g = road.groups[k].g; g.p = Float32Array.from(g.p); g.n = Float32Array.from(g.n); }
+    if (L.length || on) road = G.roads(L, on); for (const k in road.groups) { const { g, t } = road.groups[k]; g.p = Float32Array.from(g.p); g.n = Float32Array.from(g.n); g.u = t === 'dirt' ? Float32Array.from(g.u) : null; }
     return { IS: plain, road: { groups: road.groups, items: road.items, rd: road.rd }, gates, ways: roads ? [...roads, ...G.ways(L)] : G.ways(L), R: q ? q.R : ST.bs }; };
   // an island without roads: both ways begin in its middle, the second one goes on straight where the first one began
   const ways = (IS, boxes, roads, to) => { const taken = []; let start = null; return to.map(p => { if (!p) return null; const g = gate({ boxes, ways: roads, IS, to: p, taken, start }); if (!g) return g; const P = [...g.p, [g.out[0] + g.d[0] * 30, g.out[1] + g.d[1] * 30]];

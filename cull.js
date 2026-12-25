@@ -10,7 +10,7 @@ export const cut = (A, cell) => { const p = A.position[0], n = p.length / 9, C =
 export const pieces = (THREE, mat, cell = 70, shadow = false) => {
   const G = new THREE.Group(); G.visible = false; G.tris = 0;
   G.empty = () => { for (const m of [...G.children]) { G.remove(m); m.geometry.dispose(); } };
-  G.one = A => { const q = new THREE.BufferGeometry(); for (const k in A) q.setAttribute(k, new THREE.BufferAttribute(A[k][0], A[k][1])); q.computeBoundingSphere(); const m = new THREE.Mesh(q, mat); m.receiveShadow = shadow; m.tri = A.position[0].length / 9; G.add(m); G.visible = true; return m; };
+  G.one = A => { const q = new THREE.BufferGeometry(); for (const k in A) q.setAttribute(k, new THREE.BufferAttribute(A[k][0], A[k][1])); q.computeBoundingSphere(); const m = new THREE.Mesh(q, G.mat || mat); m.receiveShadow = shadow; m.tri = A.position[0].length / 9; G.add(m); G.visible = true; return m; };
   G.set = g => { G.empty(); const A = {}; for (const k in g.attributes) A[k] = [g.attributes[k].array, g.attributes[k].itemSize]; for (const q of cut(A, cell)) G.one(q); G.visible = true; };
   G.seen = fr => { G.tris = 0; for (const m of G.children) if (fr.intersectsSphere(m.geometry.boundingSphere)) G.tris += m.tri; return G.tris; };
   return G; };
